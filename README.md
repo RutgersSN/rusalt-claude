@@ -494,7 +494,8 @@ basis of `rusalt_claude`.
   object. The intermediate files are in `work/<object>-<night>`. Results of version 1.0
   can still be used: start in the folder that has `work/`.
 - **The uncertainty** is also saved as `<object>-SALT-<night>_err.fits`.
-- **The `.dat` file has a header line**, starting with `#`, that names the columns.
+- **The `.dat` file has a header line**, starting with `#`, that names the columns. All
+  columns have 4 digits after the decimal point.
 - **You can add spikes, dips and ranges** to the `clean` stage, by clicking in the plot, by
   typing wavelengths, or with `--clean-also`.
 

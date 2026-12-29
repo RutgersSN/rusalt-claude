@@ -1730,10 +1730,10 @@ def clean_target(places):
                    TEXT_HEADER.rpartition(' ')[0] + '\n')
         if error is None:
             for pair in zip(wave, cleaned):
-                fout.write('%.15g  %.6E\n' % pair)
+                fout.write('%.4f  %.4E\n' % pair)
         else:
             for row in zip(wave, cleaned, error):
-                fout.write('%.15g  %.6E  %.6E\n' % row)
+                fout.write('%.4f  %.4E  %.4E\n' % row)
     print('Made %d of %d changes. Saved in this folder:\n  %s' % (
         len(chosen), len(edits.items), '\n  '.join(products)))
     added = [edits.items[n - 1][0] for n in chosen
