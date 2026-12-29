@@ -9,38 +9,60 @@ IRAF is still used, through PyRAF.
 
 ## Install
 
-One command installs everything in a conda environment, on a Mac or on Linux. It
-needs no IRAF or ds9 on the computer, and leaves any that are there alone:
+There are two versions, with the same pipeline. Choose one:
+
+| | Source install | Binary install |
+| --- | --- | --- |
+| Works on | Linux, and Macs with Intel or Apple Silicon | Macs with Apple Silicon only (M1 or later) |
+| IRAF, xgterm, RVSAO, SNID | built on your computer | already built |
+| C compiler | needed | not needed |
+| Download | [rusalt_claude_source.zip][source] | [rusalt_claude_binary_apple_silicon.zip][binary] |
+
+[source]: https://github.com/RutgersSN/rusalt-claude/releases/latest/download/rusalt_claude_source.zip
+[binary]: https://github.com/RutgersSN/rusalt-claude/releases/latest/download/rusalt_claude_binary_apple_silicon.zip
+
+`git clone https://github.com/RutgersSN/rusalt-claude` gives the source version too.
+
+### Before you install
+
+Both versions need an internet connection, about 5 GB, and:
+
+- **conda**, for example [Miniforge](https://conda-forge.org/download).
+- **XQuartz**, on a Mac, for the windows of `ds9`, `xgterm` and `snid`:
+  https://www.xquartz.org. Install it first, then log out and back in. Without it,
+  you get the Mac version of ds9, and the pipeline still works.
+
+The source version also needs:
+
+- **A C compiler.** On a Mac: `xcode-select --install`. On Ubuntu:
+  `sudo apt install build-essential curl`.
+
+### Install either version
+
+Unzip the download, and in the folder it makes (`rusalt_claude`, or `rusalt-claude` from
+`git clone`) run:
 
 ```
 bash install.sh
 conda activate rusalt_claude
 ```
 
-Run them in the folder of the pipeline, which you get with
-`git clone https://github.com/RutgersSN/rusalt-claude`. For a Mac with Apple Silicon,
-the zip under [Releases](https://github.com/RutgersSN/rusalt-claude/releases) also has
-the pre-built programs, and needs no compiler.
+This installs everything in a conda environment. It needs no IRAF or ds9 on the
+computer, and leaves any that are there alone. The source version takes 10 to 20
+minutes, the binary version less. The command can be repeated safely, and only adds what
+is missing. Keep the folder afterwards, because the pipeline runs from it.
 
-It takes 10 to 20 minutes, or less with the pre-built programs, and about 5 GB. It can
-be repeated safely, and only adds what is missing. Before it, a new computer needs:
+`install.sh` finds the pre-built programs of the binary version by itself, in
+`install/prebuilt/osx-arm64`, and then says "Using the pre-built programs".
 
-- **conda**, for example [Miniforge](https://conda-forge.org/download).
-- **A C compiler**, unless you have the pre-built programs. These are for Macs with
-  Apple Silicon, in the folder `install/prebuilt/osx-arm64`, and `install.sh` uses them
-  by itself. For the compiler on a Mac: `xcode-select --install`. On Ubuntu:
-  `sudo apt install build-essential curl`.
-- **XQuartz**, on a Mac, for the windows of `ds9`, `xgterm` and `snid`:
-  https://www.xquartz.org. Install it first, then log out and back in. Without it,
-  you get the Mac version of ds9, and the pipeline still works.
-
-What is installed, besides the Python packages:
+What is installed, besides the Python packages (the binary version has the first three
+and SNID already built):
 
 | Program | Version | From |
 | --- | --- | --- |
-| IRAF, with PyRAF | 2.18.2 | built from source, in `$CONDA_PREFIX/lib/iraf` |
-| xgterm | 2.2 | built from source |
-| RVSAO (`xcsao`, `emsao`) | 2.8.5 | built from source, for this IRAF: type `rvsao` in PyRAF first |
+| IRAF, with PyRAF | 2.18.2 | its source, in `$CONDA_PREFIX/lib/iraf` |
+| xgterm | 2.2 | its source |
+| RVSAO (`xcsao`, `emsao`) | 2.8.5 | its source, for this IRAF: type `rvsao` in PyRAF first |
 | ds9, with xpa | 8.7 on a Mac | the ds9 web site (X11 version); conda-forge on Linux |
 | SNID, SNID-SAGE, Superfit | | `install/50-snid.sh` and the scripts after it |
 
