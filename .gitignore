@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# Pre-built programs are in the releases, not here
+install/prebuilt/
+
+# Data and results
+work/
+*.tar.bz2
+rusalt_claude.log

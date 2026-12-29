@@ -1,0 +1,45 @@
+# The conda and pip part of the environment. Use install.sh, which also installs
+# what these do not have: IRAF, xgterm, RVSAO, ds9, SNID and Superfit.
+name: rusalt_claude
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - scipy
+  - astropy
+  - matplotlib
+  - astroscrappy
+  - tk=8.6
+  - xpa
+  - pytest
+  - pip
+  # to build IRAF and xgterm
+  - make
+  - flex
+  - bison
+  - readline
+  - ncurses
+  - xorg-xorgproto
+  - xorg-libx11
+  - xorg-libxaw
+  - xorg-libxext
+  - xorg-libxmu
+  - xorg-libxpm
+  - xorg-libxt
+  # for SNID, SNID-SAGE (which needs this pyside6) and Superfit
+  - pgplot
+  - pyside6=6.9.0
+  - pyqtgraph
+  - h5py
+  - pandas
+  - scikit-learn
+  - requests
+  - platformdirs
+  - dash
+  - dash-bootstrap-components
+  - extinction
+  - pip:
+      - pyraf>=2.2.4
+      - snid-sage==1.2.5
+      - PyAstronomy

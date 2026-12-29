@@ -1,0 +1,429 @@
+# rusalt_claude
+
+Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+
+Reduces long-slit SALT/RSS spectra, starting from the wavelength-calibrated
+frames SALT now delivers (`mbxgpP*_wr.fits`). It replaces `rusaltF.py`, and no
+longer needs Python 2, PySALT, PyQt4 or the `identify2d` and `rectify` stages.
+IRAF is still used, through PyRAF.
+
+## Install
+
+One command installs everything in a conda environment, on a Mac or on Linux. It
+needs no IRAF or ds9 on the computer, and leaves any that are there alone:
+
+```
+bash install.sh
+conda activate rusalt_claude
+```
+
+Run them in the folder of the pipeline, which you get with
+`git clone https://github.com/RutgersSN/rusalt-claude`. For a Mac with Apple Silicon,
+the zip under [Releases](https://github.com/RutgersSN/rusalt-claude/releases) also has
+the pre-built programs, and needs no compiler.
+
+It takes 10 to 20 minutes, or less with the pre-built programs, and about 5 GB. It can
+be repeated safely, and only adds what is missing. Before it, a new computer needs:
+
+- **conda**, for example [Miniforge](https://conda-forge.org/download).
+- **A C compiler**, unless you have the pre-built programs. These are for Macs with
+  Apple Silicon, in the folder `install/prebuilt/osx-arm64`, and `install.sh` uses them
+  by itself. For the compiler on a Mac: `xcode-select --install`. On Ubuntu:
+  `sudo apt install build-essential curl`.
+- **XQuartz**, on a Mac, for the windows of `ds9`, `xgterm` and `snid`:
+  https://www.xquartz.org. Install it first, then log out and back in. Without it,
+  you get the Mac version of ds9, and the pipeline still works.
+
+What is installed, besides the Python packages:
+
+| Program | Version | From |
+| --- | --- | --- |
+| IRAF, with PyRAF | 2.18.2 | built from source, in `$CONDA_PREFIX/lib/iraf` |
+| xgterm | 2.2 | built from source |
+| RVSAO (`xcsao`, `emsao`) | 2.8.5 | built from source, for this IRAF: type `rvsao` in PyRAF first |
+| ds9, with xpa | 8.7 on a Mac | the ds9 web site (X11 version); conda-forge on Linux |
+| SNID, SNID-SAGE, Superfit | | `install/50-snid.sh` and the scripts after it |
+
+While the environment is active, the variable `iraf` points to its own IRAF. `conda
+deactivate` restores the old value. An `xgterm` alias from another IRAF is set aside
+in the same way, and `~/.iraf/bin` moves to the end of `PATH`. Your `~/.iraf/login.cl`, if you have one, is
+used by both. If a part fails, `install.sh` says which, and the others are still
+installed.
+
+The colors and the font of the `xgterm` windows are in `install/XGterm`. Settings in
+your own `~/.Xdefaults` come first. Without the font lucidatypewriter, `xgterm` says so
+and uses its standard font.
+
+`ds9` shows each frame while you extract it, and closes afterwards. It opens at the
+left of the screen before `apall` starts, which is at the right. If a ds9 is already
+open, that one is used and stays open. The first time that you start `ds9` yourself,
+a Mac may ask whether it can accept incoming connections. It waits for your answer.
+
+## Run
+
+Activate the environment (`conda activate rusalt_claude`) and start in an empty
+folder, with the archive SALT sends:
+
+```
+rusalt_claude.py 2026-1-MLT-004.20261109.tar.bz2
+```
+
+This copies the needed files from the archive's `product` folder to
+`2026-1-MLT-004.20261109/product`, lists the objects and asks which ones to
+reduce. Each gets its own folder, standard stars first:
+
+```
+2026-1-MLT-004.20261109/product/     SALT's files
+LTT7987/work/                        the standard star
+SN2026ahvu/work/                     the target
+```
+
+Each target uses the standard star with the most grating settings in common, from
+the same night or a saved one from another night (see the next section).
+The command for each object is printed. To repeat a step, run it in the object's
+folder: `cd SN2026ahvu`, then `rusalt_claude.py --stages extract+ --stdfolder ../LTT7987`.
+
+### Other ways to start
+
+| Input | What happens |
+| --- | --- |
+| nothing | Uses the frames in the current folder |
+| a folder | Uses the frames there, or in its `product` folder |
+| `mbxgpP*_wr.fits` files | Uses only these frames, with SALT's wavelengths and cosmic ray cleaning |
+| `mbxgpP*.fits` files | Uses only these original frames, without SALT's cosmic ray cleaning |
+
+- If there is only one object, or you name it with `--object`, the results go to
+  `work` in the current folder.
+- **`_wr` frames work alone.** Without SALT's `.json` files the chip gaps are found
+  from the frame itself, and a few more columns next to them are masked.
+- **Original frames need `wavelength_solutions_*.json`** from the `product` folder
+  of the same night, because they are not wavelength calibrated, or a science
+  `_wr` frame with the same setting. Put it next to the frames or give it with
+  `--wavesol`. Frames without a solution are skipped with a warning. Add the other `.json` files and `mRSSBpm*.fits` too: they
+  hold the gain corrections, chip gaps and bad pixels.
+- An arc is not needed. If it is there, its spectrum is added to the extraction.
+
+The finished spectrum is next to `work/`, as `SN2026ahvu-SALT-20261109.fits` and
+as `.dat`, a text file with the wavelength (A), flux and uncertainty (1 sigma, see
+[Uncertainty](#uncertainty)). In `work/`, `sci_com.fits`
+is the combined spectrum, `final.fits` also has the telluric correction, and
+`clean.fits` is that with residuals and spikes removed (see below). Stages can be given as before: `--stages
+extract`, `--stages extract,split1d`, `--stages lax-extract` or `--stages
+fluxcal+`.
+
+Everything shown in the terminal, with your answers, is also saved in
+`rusalt_claude.log`, next to `work/`. Later runs in the same folder are added at its
+end, each with the date and the command. If you reduce several objects at once, each has
+its own log, and the one in the folder where you started lists the objects and the
+commands. Keys pressed in the plot window are not in the log.
+
+The first questions of `apall` are in the terminal. Once its window is open, they are
+at the bottom of the window. Type `yes` or `no` and press Return; Return alone takes
+the answer in brackets. These can be answered in the window or in the terminal, but
+single keys, such as `q` to leave a plot, only work in the window. If the plot
+ignores a key, click in it and press the key again.
+Standard stars run without questions, because they are the brightest thing in the
+field. An object counts as a standard if its name matches a table in
+`data/standards/spectroscopic`. If the automatic extraction of one looks wrong,
+repeat it by hand: in its folder, run
+`rusalt_claude.py --stages extract+ --interactive-standards`.
+
+`--noninteractive` lets `apall` extract the brightest object by itself, and reduces
+all objects without asking.
+
+| Option | Use |
+| --- | --- |
+| `--interactive-standards` | Extract standard stars interactively too |
+| `--from-original` | Use the `mbxgpP*.fits` frames and SALT's wavelength solution, but not SALT's cosmic ray cleaning |
+| `--bright` | Gentler cosmic ray cleaning, for bright targets |
+| `--wavesol SOURCE` | Archive, product folder or `_wr.fits` frame with the wavelengths for a standard star |
+| `--stdfolder FOLDER` | Use this standard star |
+| `--standards FOLDER` | Where standard stars are saved for other nights |
+| `--cosmics CHOICE` | `ask`, `salt` or `suggested`, for frames in which SALT's cleaning cut into the target |
+| `--skylines CHOICE` | `ask`, `keep`, `suggested`, `shift`, `linear` or `quadratic`, for all science frames |
+| `--xsub` | Extract from the sky-subtracted image |
+
+## Standard stars from other nights
+
+The result of every standard star is saved in a `standards` folder, labeled with
+the night and the grating (`.900` is PG0900):
+
+```
+standards/20261109.900/std/          sensitivity curves, one per angle and chip
+standards/20261109.900/tel/          telluric correction
+```
+
+- **Which `standards` folder:** the closest one up to three levels above the folder
+  you start in. If there is none, it is made next to that folder. `--standards
+  FOLDER` gives another one. Folders you made yourself with this layout work too.
+- **Which star:** if the target's own night has no standard star with all its
+  settings, the saved star with the most of the target's settings (grating and
+  grating angle) is used, and of those the one from the closest night. It is
+  printed. `--stdfolder standards/20261109.900` chooses one yourself.
+- **Nothing is overwritten.** If the same night gives a different result later, that
+  is saved as `20261109.900_2`, and the highest number is used. Delete the ones
+  you do not want.
+- **Editing by hand:** change `telcor.dat` in the `standards` folder, or change it in
+  the star's `work/tel` and run `rusalt_claude.py --stages savestandard`.
+
+To reduce a standard star from a night without science data at the same setting,
+say where the wavelengths are, with the archive, product folder or one `_wr.fits`
+frame per setting of a science observation from any night:
+
+```
+rusalt_claude.py standard.tar.bz2 --wavesol ../2026-1-MLT-004.20261109.tar.bz2
+```
+
+The archive or product folder is best, because it has SALT's own solution and gain
+corrections. From a `_wr.fits` frame alone, the solution is worked out from the
+header and the chip gaps. For our example night this is within 1.5 A of SALT's
+everywhere and 0.3 A typically, and changes the sensitivity by up to 1%.
+
+## Cleaning the final spectrum
+
+The `clean` stage replaces three kinds of defects and leaves `final.fits` as it is:
+
+- **Spikes and dips of a few pixels**, such as missed cosmic rays, anywhere. They
+  must be clearly narrower than a line can be with this slit, more than 6 times
+  the noise and more than 1.5% of the flux.
+- **Residuals of bright sky lines**, only at the wavelengths of those lines.
+- **Residuals of the telluric correction**, only in its bands and in the water band
+  at 8212-8245 A, which the correction does not cover.
+
+Residuals are replaced if they are more than 5 times the noise and 5% of the flux.
+A smooth curve through the pixels around them takes their place.
+
+The changes are listed, and shown in a window over `final.fits`. Answer `yes` to
+make them, `no` to stop, or give the numbers of the ones to leave out. After `no`
+nothing is saved, so there is no `clean.fits` or finished spectrum, and
+`final.fits` is your result. `--stages clean` asks again. With `--noninteractive`
+all changes are made.
+
+**Look for real lines**, also in `work/clean.png`, which has the same plot. A real narrow line on top of
+a bright sky line or a telluric band is removed too, and so is one that is much
+sharper than the slit allows, which needs very good seeing. The changes are also
+recorded as `HISTORY` in the header. Fringes in the red are not removed. Standard stars are
+not cleaned. The limits are at the top of `cleaning.py`.
+
+## Checking SALT's cosmic ray cleaning
+
+SALT's cleaning can mistake a bright target for cosmic rays and leave false dips
+in its spectrum. `sorting` compares each `_wr` frame with its original, which
+gives exactly the flux that was removed. You are only asked what to do if:
+
+- the target lost more than 5% of its flux at more than 1% of wavelengths, and
+- that is more than 3 times as often as in same-sized apertures on the sky, where
+  only real cosmic rays are removed.
+
+It then lists the wavelengths, shows a plot (also saved in `work/rec`) and offers
+to use the original for that frame only. Our `lax` stage cleans it instead, with
+the gentle `--bright` settings. The limits are at the top of `cosmics.py`.
+
+`--cosmics suggested` switches such frames without asking, and `--cosmics salt`
+keeps them. With `--noninteractive` they are kept, and a warning is repeated at
+the end of the run. The brightest row is taken to be the target. If the original
+is missing, only a rougher count of flagged pixels is made. A frame that SALT also
+flat-fielded cannot be compared.
+
+## Checking the wavelengths with sky lines
+
+The `skylines` stage, right after `sorting`, compares each science frame with a
+night-sky spectrum in pieces 150 A wide. It prints the offsets (measured minus
+true wavelength) and their rms, all in Angstroms, shows a plot, suggests a choice
+and asks for yours:
+
+- `keep`: SALT's wavelengths.
+- `shift`: remove the average offset.
+- `linear` or `quadratic`: remove an offset that changes with wavelength.
+
+It suggests `keep` when the offsets are below a tenth of a line width (about
+0.6 A for a 1.5" slit with PG0900). Press Return to accept the suggestion. The
+choice can also be given with `--skylines`; with `--noninteractive` the default is
+`keep`.
+
+- **Strong outliers are ignored.** A piece is one if it is more than 5 times the
+  scatter, and more than a tenth of a line width, away from a smooth curve through
+  the others. It is marked in the list and with a red cross in the plot, and is not
+  used for the suggestion or the correction. With fewer than 6 pieces this cannot be
+  judged.
+- **To change your mind**, run `--stages skylines+`. SALT's wavelengths stay in
+  `work/rec`; the frames that are used further on, and the plots, are in
+  `work/wav`. Apertures from an earlier extraction are not deleted.
+- **In the blue there are few sky lines.** At a grating angle of 13.25 only
+  5200-6300 A can be measured, out of 3500-6594 A. Beyond the last measured piece
+  the correction keeps its end value, which is a guess. The plot shows those
+  parts in grey.
+- **A correction interpolates the frame once more**, which smooths the noise a
+  little. The choice is recorded in the `SKYWAVE` keywords.
+- **It corrects the sky, not the target's position in the slit.** A target that
+  is off centre in the slit still has its own small shift.
+
+## How the standard star gets its wavelengths
+
+The standard gets the wavelengths of the science frame taken at the same setting,
+because both use the same SALT solution. It is not corrected with sky lines: its
+fluxes are tabulated every 50 A or so, and the `telluric` stage fits the remaining
+shift between the standard and the science spectrum.
+
+SALT saves the solution for every arc in
+`wavelength_solutions_nm_spec_ls_img.json`: a 5th-order Legendre polynomial for
+wavelength along the centre row, plus a quadratic for the curvature of the slit
+image. The `sorting` stage applies the same formula to the standard star's
+`mbxgpP*.fits` frame. The same code turns SALT's original arcs into its `_wr` arcs
+to within rounding, except in about 30 rows near the centre, where the slit
+curvature differs by less than 0.05 A.
+
+The standard also gets the other steps SALT applied to the science frames: bad
+pixel replacement, and the amplifier gain corrections if there are any for that
+setting. Cosmic rays are removed in the `lax` stage.
+
+- **Matching:** binning, grating, and the commanded grating and camera angles
+  (`GRTILT`, `CAMANG`) must be the same. If several solutions match, the frame's
+  own block is used, then the closest night, then the closest block.
+- **Different grating angle:** the frame is skipped with a warning. A solution
+  cannot be moved to another angle, and the flux calibration needs a standard at
+  the science angle anyway.
+- **Different night:** give a science observation with the same setting with
+  `--wavesol`. RSS flexes between nights, so expect shifts of up to a few A.
+- **Check:** `skylines` prints the standard's offsets too, for information. A
+  standard seen through a wide
+  slit can also be offset because the star is not centred in it. The `telluric`
+  stage already allows for a shift.
+- **Flat fields:** if SALT flat-fielded the science frames (`_ff`), the standard
+  needs the same flat. That is not done yet; a warning is printed.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `rusalt_claude.py` | The stages, listed at the top with the folders they write |
+| `inputs.py` | Finds the frames in an archive, a folder or a list of files |
+| `saltwave.py` | Reads and applies SALT's wavelength solutions |
+| `skywave.py` | Compares wavelengths with sky lines and corrects them |
+| `slitlight.py` | Measures the light lost along the slit from sky lines |
+| `cosmics.py` | Checks SALT's cosmic ray cleaning |
+| `cleaning.py` | Removes residuals and spikes from the final spectrum |
+| `irafwindow.py` | Keeps PyRAF's window from ignoring the keyboard |
+| `scaling.py` | Matches the spectra before they are combined |
+| `uncertainty.py` | The uncertainty of the combined spectrum |
+| `saltcal.py` | Sensitivity curves and flux calibration, from PySALT |
+| `runlog.py` | Keeps the log file |
+| `standards.py` | Saves standard stars and finds the best one for a target |
+| `install.sh`, `install/` | Install the environment and the programs that conda does not have |
+| `data/` | Standard stars, extinction curve and sky spectrum |
+| `licenses/` | Licenses of the bundled programs and data |
+
+## Slit response
+
+Less light reaches the ends of the slit. `slitnormalize` measures the loss in each
+science frame from its sky lines, and divides the frame by it. The response is 1 in the
+middle of the slit, so a target there does not change (SN2026ahvu: 0.1%).
+
+- **Off-centre targets get brighter**, by about 10% a quarter of the way along the slit
+  and 30-50% near its ends. The colour does not change: the response is the same at
+  all wavelengths in a frame.
+- **Accuracy:** different sky lines agree to about 3% at 200 rows (4-pixel binning)
+  from the middle, 6% at 300 and 10% at 400.
+- **No correction is made** if a frame has no strong sky lines (from 5577 A to the red)
+  or they overlap, as in the wide slit of a standard star. This is printed, and saved
+  as `SLITRESP` in the headers in `work/nrm`. So put the standard in the middle.
+- Set `APPLY_SLIT_RESPONSE` in `rusalt_claude.py` to `False` to turn it off.
+
+rusaltF.py computed PySALT's slit response but never used it. That one follows the
+target's own light, and would make SN2026ahvu 11% too faint.
+
+## Bugs of rusaltF.py that are fixed
+
+Tested one by one on SN2026ahvu and LTT7987. Together they change the flux by less
+than 2% above 3700 A and up to 4% below that.
+
+- **Errors were written into the wrong band.** `fluxcal` put the calibrated errors in
+  the sky band (2), so `speccombine` scaled the spectra with errors in counts. They
+  are now in band 3. Band 2 keeps the sky, in counts.
+- **The rows for the sky fit were fixed** at 52-949, which only suits 4-pixel spatial
+  binning. They now follow the binning.
+- **Flux below -1e-17 was left out** when combining, which made faint targets too
+  bright where the sky is bright.
+- **Errors were treated as variances** when smoothing the sensitivity curve.
+
+## Matching the spectra before they are combined
+
+`speccombine` multiplies each spectrum by a factor, so that they match where they
+overlap. The factors and their uncertainties are printed.
+
+- Each exposure has one factor, for the light its slit lost, and each chip a small one
+  of its own. Their mean is 1.
+- For a faint target the overlaps say little, so the factors are also held near 1:
+  within about 15% for an exposure and 2% for a chip. A bright target is not affected.
+- A warning is printed if a factor is uncertain by more than 5%. For very faint targets
+  the real uncertainty can be up to twice the printed one, because of sky residuals.
+
+rusaltF.py let every factor go anywhere. For a target of V about 21 that could make the
+flux wrong by a factor of 2 or more, or even negative. In simulations of 10-minute
+exposures the factors are now right to 1.5% at V about 19.5, 4% at 21 and 8% at 22.
+The limits are at the top of `scaling.py`.
+
+## Uncertainty
+
+The third column of the `.dat` file is the uncertainty of the flux (1 sigma). In `work/`
+it is in `sci_com_err.fits`, `final_err.fits` and `clean_err.fits`. It has these parts:
+
+- **Noise** of the light and the detector, from `apall`.
+- **Disagreement between exposures** beyond the noise, measured where they overlap and
+  averaged over 200 A. In the red this is mostly fringing. For a bright target it is
+  much larger than the noise: for SN2026ahvu the noise alone is 0.7% beyond 9050 A,
+  and the uncertainty 9%.
+- **Telluric correction:** its noise, and 20% of the light that the bands absorb, which
+  is about what is left of the A and B bands in SN2026ahvu. Standards that were saved before
+  this was added have no `telerr.dat`, so their noise is left out.
+- **Cleaning:** the size of the change, for the pixels that were replaced.
+
+What to know when using it:
+
+- **Not included** are the flux calibration as a whole (5% at best) and differences
+  between exposures that are wider than 150 A.
+- **Neighbouring pixels are not independent**, because the frames were resampled. The
+  scatter from pixel to pixel is about 0.7 times the uncertainty.
+- **Beyond about 9010 A there is one exposure**, with these grating angles, so nothing can
+  be compared. The noise is enlarged there as much as at the closest wavelength that
+  has two. That is right for bright targets and up to 3 times too large for faint ones.
+- If no spectra overlap, only the noise is used, which is too small in the red. This
+  is printed.
+- **Faint targets:** in simulations with real sky (V about 18.5 to 21), the uncertainty of
+  10-pixel averages was right to about 20% at most wavelengths. It was about 1.4 times
+  too small from 8300 to 8700 A, and at V about 21 up to 2 times below 4000 A. It can
+  be 2-3 times too small on strong sky lines, where residuals are larger than the
+  average that is used here.
+- The water band at 8100-8370 A is not corrected, and is not in the uncertainty.
+- It is `nan` where there is no spectrum.
+
+## Differences from rusaltF.py
+
+- The old `specrectify` labelled the first pixel one pixel (about 1 A) too red.
+  SALT's `_wr` files, and this version, do not.
+- The barycentric velocity comes from astropy instead of RVSAO. The two agree to
+  about 5 m/s.
+- `lacosmicx` is now `astroscrappy`, its successor.
+- scikit-learn removed the Gaussian process that smooths the sensitivity curve,
+  so the same formula is now in `saltcal.py`.
+- Comma-separated stages work, standard stars are matched by file name instead
+  of the whole path, and a missing arc no longer stops the other extractions.
+- Input files are copied from, not moved.
+- `MJD-OBS` is added, with the time of day: the start of the exposure (UTC). In the
+  combined spectra it is the average over the frames, like `JD`, and `DATE-OBS`,
+  `UTC-OBS` and `TIME-OBS` are set to the same average time.
+- The telluric correction is never above 1, because the atmosphere only absorbs.
+- Repeating `extract` replaces the earlier extraction instead of stopping.
+
+The sky spectrum in `data/sky` comes from PypeIt (see `LICENSE.pypeit`), converted
+to air wavelengths.
+
+## Tests
+
+`python -m pytest tests` needs no IRAF. Set `RUSALT_SAMPLE` to SALT's product
+folder to also compare our rectified arcs with SALT's.
+
+## License
+
+MIT, see `LICENSE`. The bundled programs and data from others keep their own licenses,
+listed in `licenses/README.md`. For example, SNID is GPL 3.

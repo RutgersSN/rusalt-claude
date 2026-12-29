@@ -1,0 +1,1704 @@
+#!/usr/bin/env python3
+"""rusalt_claude: reduce long-slit spectra from the RSS spectrograph on SALT.
+
+Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+
+Starts from the wavelength calibrated frames that SALT delivers
+(mbxgpP*_wr.fits), or from the original ones (mbxgpP*.fits) and SALT's wavelength
+solution.  The final products are flux calibrated and telluric corrected spectra.
+
+This is the Python 3 successor of rusaltF.py, and still uses its method and much
+of its code.  IRAF is called through PyRAF.  See README.md for how to
+install and run it, and for the bugs of rusaltF.py that were fixed.
+
+Stages, in order, with the folder under work/ that each one writes:
+
+    sorting        rec/   collect the frames, all on SALT's wavelength scale
+    skylines       wav/   compare the wavelengths with sky lines; correct if asked
+    slitnormalize  nrm/   correct for light lost towards the ends of the slit
+    background     bkg/   subtract the sky
+    lax            lax/   find cosmic rays
+    fixpix         fix/   replace cosmic rays (fxb/ is without the sky)
+    extract        x1d/   extract the spectra with apall
+    split1d        x1d/   split each spectrum into its three chips
+    stdsensfunc    std/   sensitivity curves (standard stars only)
+    fluxcal        flx/   flux calibrate
+    trim           trm/   cut off the edges of the chips
+    speccombine           sci_com.fits: all frames combined, barycentric
+    mktelluric     tel/   telluric correction (standard stars only)
+    savestandard          ../standards/: kept for other nights (standard stars only)
+    telluric              final.fits: with the telluric bands divided out
+    clean                 clean.fits: residuals and spikes removed (not for standard
+                          stars). Copied to ../<object>-SALT-<night>.fits and .dat
+
+The other modules are inputs.py (finding the frames), saltwave.py (SALT's
+wavelength solutions), skywave.py (sky lines), slitlight.py (slit response),
+cosmics.py (check of SALT's cosmic ray cleaning), saltcal.py (sensitivity and flux
+calibration), scaling.py (matching the spectra to combine), uncertainty.py (their
+uncertainty), standards.py (saved standard stars), cleaning.py (removing residuals and
+spikes), runlog.py (the log file) and irafwindow.py (questions in PyRAF's window).
+"""
+import argparse
+import functools
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from glob import glob
+
+import numpy as np
+from astropy import units as u
+from astropy.coordinates import EarthLocation, SkyCoord
+from astropy.io import fits
+from astropy.time import Time
+from astropy.wcs import WCS
+from scipy import interpolate, ndimage, optimize
+from scipy.signal import savgol_filter
+
+import cleaning
+import cosmics
+import inputs
+import irafwindow
+import runlog
+import saltcal
+import saltwave
+import scaling
+import skywave
+import slitlight
+import standards
+import uncertainty
+
+# Line lists, standard stars and the extinction curve
+# (realpath, so that the script also works through a link)
+datapath = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'data')
+stdspath = os.path.join(datapath, 'standards', 'spectroscopic')
+extfile = os.path.join(datapath, 'site', 'suth_extinct.dat')
+
+# Correct for the light lost towards the ends of the slit, measured from sky lines
+# (see slitlight.py).  It only changes targets that are not in the middle.
+APPLY_SLIT_RESPONSE = True
+
+# Define the stages
+allstages = ['sorting', 'skylines', 'slitnormalize', 'background', 'lax',
+             'fixpix', 'extract', 'split1d', 'stdsensfunc', 'fluxcal', 'trim',
+             'speccombine', 'mktelluric', 'savestandard', 'telluric',
+             'clean']
+
+# Warn if the scaling between spectra is less certain than this (0.05 is 5%)
+UNCERTAIN_SCALE = 0.05
+
+# Longest time to wait until ds9 shows an image (s)
+DS9_WAIT = 20.0
+
+# Run apall without its cursor window or ds9 (set by --noninteractive)
+interactive = True
+
+# Standard stars are the brightest things in the field, so apall extracts them by
+# itself, unless this is set (by --interactive-standards)
+interactive_standards = False
+
+# Printed again at the end, where they are not missed
+warnings = []
+
+iraf = None
+
+
+def warn(message):
+    """Print a warning now, and again at the end of the run."""
+    print('WARNING: ' + message)
+    warnings.append(message)
+
+
+def in_work(stage):
+    """Decorator: run a stage in the folder work/, and come back afterwards.
+
+    IRAF has its own idea of the current folder, so it is told too.
+    """
+    @functools.wraps(stage)
+    def wrapped(*args, **kwargs):
+        """The stage, in work/."""
+        iraf.cd('work')
+        try:
+            return stage(*args, **kwargs)
+        finally:
+            iraf.cd('..')
+    return wrapped
+
+
+def find_files(pattern, missing):
+    """The files that match pattern, in order, with a warning if there are none."""
+    files = sorted(glob(pattern))
+    if not files:
+        print('WARNING: ' + missing)
+    return files
+
+
+def output_name(filename, old, new):
+    """The name of a file for the next stage, whose folder is made if needed.
+
+    The folder is also in the name: nrm/sci13.25nrm0061.fits is made from
+    wav/sci13.25wav0061.fits.
+    """
+    os.makedirs(new, exist_ok=True)
+    return filename.replace(old, new)
+
+
+def load_modules():
+    """Start IRAF. Only done when a stage is about to run."""
+    global iraf
+    if iraf is not None:
+        return
+    os.environ.setdefault('USER', 'iraf')
+    if 'iraf' not in os.environ:
+        for folder in ('/opt/homebrew/opt/iraf/libexec/',
+                       '/usr/local/opt/iraf/libexec/', '/usr/local/lib/iraf/',
+                       '/opt/homebrew/lib/iraf/', '/usr/lib/iraf/'):
+            if os.path.isdir(folder):
+                os.environ['iraf'] = folder
+                break
+        else:
+            sys.exit('IRAF was not found. Set the environment variable "iraf" '
+                     'to its folder, ending in a slash.')
+    # Loading PyRAF runs the user's login.cl, which can end with a cd to the home
+    # folder (IRAF 2.18 for macOS does), so go back to where we were
+    here = os.getcwd()
+    from pyraf import iraf as _iraf
+    iraf = _iraf
+    iraf.cd(here)
+    iraf.set(clobber='YES')
+    for package in ('onedspec', 'twodspec', 'longslit', 'apextract', 'imutil'):
+        getattr(iraf, package)(_doprint=0)
+    if interactive:
+        irafwindow.fix()
+
+
+def tofits(filename, data, hdr=None, overwrite=False):
+    """Write one array to a FITS file."""
+    fits.PrimaryHDU(data, header=hdr).writeto(
+        filename, overwrite=overwrite, output_verify='ignore')
+
+
+def error_file(filename):
+    """The name of the file with the uncertainty of a spectrum.
+
+    It is a separate file, because IRAF does not open one with an extension by its
+    name alone.
+    """
+    return filename.replace('.fits', '_err.fits')
+
+
+def write_uncertainty(filename, error):
+    """Write the uncertainty (1 sigma) of the combined spectrum in filename."""
+    header = fits.getheader(filename)
+    header['ERRORS'] = (True, 'This is the uncertainty (1 sigma), not the flux')
+    tofits(error_file(filename), np.asarray(error, dtype=np.float32), hdr=header,
+           overwrite=True)
+
+
+def read_uncertainty(filename):
+    """The uncertainty of a combined spectrum, or None if it was made without."""
+    if not os.path.exists(error_file(filename)):
+        return None
+    return fits.getdata(error_file(filename)).astype(float)
+
+
+def ds9display(filename):
+    """Show a file in ds9 if ds9 is installed; the pipeline works without it.
+
+    A ds9 that is already open is used if xpa can reach it.  Otherwise a new one
+    is started and returned, to be closed with ds9close.  Either way, this waits
+    until the image is shown.
+    """
+    path = os.path.abspath(filename)
+    commands = ['file ' + path, 'zoom to fit', 'zscale',
+                'zscale contrast 0.1', 'raise']
+    try:
+        if shutil.which('xpaset') and subprocess.run(
+                ['xpaget', 'ds9', 'version'], capture_output=True,
+                timeout=10).returncode == 0:
+            for command in commands:
+                subprocess.run(['xpaset', '-p', 'ds9'] + command.split(' ', 1),
+                               timeout=10)
+        elif shutil.which('ds9'):
+            # In its own process group, so that ds9close ends all of it even if
+            # the ds9 command is a script that starts the real program
+            with tempfile.TemporaryDirectory() as folder:
+                # ds9 runs this script last, when the image is shown. Without
+                # autosave, ds9 does not ask to restore this window next time
+                script = os.path.join(folder, 'ready.tcl')
+                ready = os.path.join(folder, 'ready')
+                with open(script, 'w') as fout:
+                    fout.write('global pds9\nset pds9(autosave) 0\n'
+                               'update\nclose [open {%s} w]\n' % ready)
+                process = subprocess.Popen(
+                    # (SAMP is not needed, and can stop ds9 while it starts)
+                    ['ds9', '-samp', 'no',
+                     '-geometry', irafwindow.ds9_geometry(), '-zscale',
+                     path, '-zoom', 'to', 'fit', '-source', script],
+                    start_new_session=True)
+                start = time.monotonic()
+                while (not os.path.exists(ready) and process.poll() is None and
+                       time.monotonic() - start < DS9_WAIT):
+                    time.sleep(0.1)
+            return process
+        else:
+            print('ds9 was not found, so the image is not displayed')
+    except (OSError, subprocess.SubprocessError) as error:
+        print('Could not display the image in ds9: %s' % error)
+    return None
+
+
+def ds9close(process):
+    """Close a ds9 that ds9display started. Any other ds9 is left alone."""
+    if process is None:
+        return
+    for kind in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, kind)
+        except (ProcessLookupError, PermissionError):
+            break                        # it was closed already
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            continue
+        break
+
+
+def choose_stages(dostages):
+    """Turn "all", "a", "a,b", "a-c" or "a+" into a list of stages."""
+    if dostages == 'all':
+        return list(allstages)
+    if ',' in dostages:
+        stages = [s.strip() for s in dostages.split(',')]
+    elif '-' in dostages:
+        first, last = dostages.split('-')
+        if first in allstages and last in allstages:
+            return allstages[allstages.index(first):allstages.index(last) + 1]
+        stages = [first, last]
+    elif dostages.endswith('+'):
+        stages = [dostages[:-1]]
+        if stages[0] in allstages:
+            return allstages[allstages.index(stages[0]):]
+    else:
+        stages = [dostages]
+    for stage in stages:
+        if stage not in allstages:
+            sys.exit('"%s" is not a stage. The stages are: %s' % (
+                stage, ', '.join(allstages)))
+    return stages
+
+
+def find_std_folder(stdsfolder, subfolder):
+    """Find the standard star's work/ folder, given relative to here, relative
+    to our own work/ folder (as in the old version), or its parent."""
+    for path in (stdsfolder, os.path.join(stdsfolder, 'work'),
+                 os.path.join('work', stdsfolder)):
+        if os.path.isdir(os.path.join(path, subfolder)):
+            return os.path.abspath(path)
+    return os.path.abspath(stdsfolder)
+
+
+def choose_standard(stdsfolder, savedfolder):
+    """The folder of the standard star to use for the object in work/.
+
+    That is the one that was given, or for a standard star its own. Otherwise it is
+    the best one in savedfolder, or './' if there is none.
+    """
+    frames = glob('work/rec/sci*rec*.fits')
+    if stdsfolder is not None or not frames or isstdstar(frames[0]):
+        return stdsfolder or './'
+    settings, nights = set(), []
+    for f in frames:
+        header = fits.getheader(f)
+        settings.add((header['GRATING'].strip(),
+                      float(os.path.basename(f)[3:8])))
+        nights.append(saltwave.night_of(header))
+    found, missing = standards.best(savedfolder, settings, min(nights))
+    if found is None:
+        print('No saved standard star in %s has the same grating and angle' %
+              savedfolder)
+        return './'
+    print('Using the saved standard star ' + found)
+    for grating, angle in sorted(missing):
+        warn('%s has no curve for %s at grating angle %.2f' % (
+            found, grating, angle))
+    return found
+
+
+def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname=None,
+        wavesources=(), brightstar=False, xsub=False, fromoriginal=False,
+        skychoice='ask', cosmicchoice='ask'):
+    """Run the chosen stages for one object, in the current folder.
+
+    Each stage reads the output of the one before from a folder under work/ and
+    writes its own there, so stages can also be run one at a time.  The arguments
+    are the command line options; paths is the input.
+    """
+    stages = choose_stages(dostages)
+    print('Stages: ' + ', '.join(stages))
+    load_modules()
+    savedfolder = standards.find_folder(savedfolder)
+
+    for stage in stages:
+        print('\n===== %s =====' % stage)
+        if stage == 'sorting':
+            sorting(paths, objname, wavesources, fromoriginal,
+                    cosmicchoice)
+        elif stage == 'skylines':
+            skylines(skychoice)
+        elif stage == 'lax':
+            lax(bright=brightstar)
+        elif stage == 'extract':
+            extract(xsub=xsub)
+        elif stage == 'fluxcal':
+            stdsfolder = choose_standard(stdsfolder, savedfolder)
+            fluxcal(find_std_folder(stdsfolder, 'std'))
+        elif stage == 'telluric':
+            stdsfolder = choose_standard(stdsfolder, savedfolder)
+            telluric(find_std_folder(stdsfolder, 'tel'))
+        elif stage == 'savestandard':
+            savestandard(savedfolder)
+        else:
+            globals()[stage]()
+    for warning in warnings:
+        print('\nWARNING: ' + warning)
+
+
+def run_targets(targets, args, paths):
+    """Reduce several objects, each in its own folder, standard stars first.
+
+    Each one is a separate run of this script, and the command is printed, so
+    that it can be repeated by hand.
+    """
+    stars = {name: frames for name, frames in targets.items()
+             if is_standard(name)}
+    names = sorted(stars) + sorted(set(targets) - set(stars))
+    savedfolder = standards.find_folder(args.standards)
+    descriptions = {name: '%s, %d frame%s%s' % (
+        name, len(targets[name]), 's' if len(targets[name]) > 1 else '',
+        ' (standard star)' if name in stars else '')
+        for name in names}
+    print('Objects found:')
+    if interactive:
+        picked = inputs.ask_targets(names, descriptions)
+    else:
+        print('\n'.join('  ' + descriptions[name] for name in names))
+        picked = names
+    results = {}
+    for name in picked:
+        folder = inputs.folder_name(name)
+        command = [sys.executable, os.path.realpath(__file__)]
+        command += [os.path.abspath(p) for p in paths]
+        command += ['--object', name, '--stages', args.stages]
+        for source in args.wavesol:
+            command += ['--wavesol', source]
+        command += ['--standards', savedfolder]
+        for option in ('from_original', 'bright', 'xsub', 'noninteractive',
+                       'interactive_standards'):
+            if getattr(args, option):
+                command.append('--' + option.replace('_', '-'))
+        for option, value in (('--cosmics', args.cosmics),
+                              ('--skylines', args.skychoice)):
+            if value:
+                command += [option, value]
+        print('\n' + '#' * 70 + '\n# %s, in the folder %s' % (name, folder))
+        if args.stdfolder is not None:
+            command += ['--stdfolder', os.path.abspath(args.stdfolder)]
+        elif name not in stars:
+            star, missing = inputs.best_standard(targets[name], stars)
+            saved = None
+            if missing:
+                # Does a saved one have more of the settings?
+                saved, lacking = standards.best(
+                    savedfolder, {s[:2] for s in targets[name].values()},
+                    min(frame[-12:-4] for frame in targets[name]))
+                if len(lacking) >= len({s[:2] for s in missing}):
+                    saved = None
+            if saved is not None:
+                print('# Standard star: %s, saved earlier' % saved)
+                for angle in sorted(lacking):
+                    print('# WARNING: it has no curve for %s at grating angle '
+                          '%s' % angle)
+                command += ['--stdfolder', saved]
+            elif star is None:
+                print('# WARNING: no standard star was observed with the same '
+                      'gratings and angles,\n# and there is none in %s.\n# '
+                      'Reduce one, or give its folder with --stdfolder, to '
+                      'calibrate the flux.' % savedfolder)
+            elif results.get(star, 'done') != 'done':
+                print('# Skipped, because its standard star %s failed' % star)
+                results[name] = 'skipped'
+                continue
+            else:
+                print('# Standard star: ' + star)
+                for angle in sorted(missing):
+                    print('# WARNING: %s has no frame with %s at grating angle '
+                          '%s' % ((star,) + angle[:2]))
+                command += ['--stdfolder',
+                            os.path.join('..', inputs.folder_name(star))]
+                if star not in picked and not os.path.isdir(
+                        os.path.join(inputs.folder_name(star), 'work', 'std')):
+                    print('# WARNING: %s has not been reduced yet, so there will '
+                          'be no flux calibration' % star)
+        print('# ' + shlex.join(command) + '\n' + '#' * 70, flush=True)
+        os.makedirs(folder, exist_ok=True)
+        code = subprocess.run(command, cwd=folder).returncode
+        results[name] = 'done' if code == 0 else 'failed'
+        product = 'sci_com.fits' if name in stars else 'final.fits'
+        if code == 0 and args.stages == 'all' and not os.path.exists(
+                os.path.join(folder, 'work', product)):
+            results[name] = 'finished without %s, see the warnings' % product
+    print('\n' + '#' * 70)
+    for name, result in results.items():
+        print('# %s: %s, in %s/work' % (name, result, inputs.folder_name(name)))
+    print('# The log of each object is %s, next to its work folder' % runlog.NAME)
+    if any(result != 'done' for result in results.values()):
+        sys.exit(1)
+
+
+def get_chipgaps(hdu):
+    """Return the column ranges of the two chip gaps and of the dead red edge.
+
+    hdu is a rectified frame with its bad pixel mask in extension 2.  The result is
+    three (first, last) pairs, each one pixel wider than the masked columns.
+    """
+    xbin, ybin = saltwave.binning(hdu[0].header)
+    if xbin != 2:
+        sys.exit('Only data binned by 2 in the wavelength direction are supported. '
+                 'These are binned by %d.' % xbin)
+    # Only the middle of the slit, to avoid bad rows at its ends
+    rows = slice(1000 // ybin + 1, 3000 // ybin)
+    masked = np.where((hdu[2].data[rows] > 0) | (hdu[1].data[rows] == 0))[1]
+    end = hdu[2].data.shape[1] + 1
+    gaps = ((np.min(masked[masked > 700]) - 1, np.max(masked[masked < 1300]) + 1),
+            (np.min(masked[masked > 1750]) - 1, np.max(masked[masked < 2350]) + 1),
+            (np.min(masked[masked > 2900]) - 1, end))
+    if any(first >= last for first, last in gaps):
+        print('WARNING: the chip gaps were not found, so fixed columns are used. '
+              'These are safe for PG0300 and PG0900, but check them for PG1800, '
+              'PG2300 and PG3000.')
+        gaps = ((1000, 1120), (2080, 2200), (3130, end))
+    return gaps
+
+
+def chip_ranges(hdu):
+    """The columns [first, last) of each of the three chips, between the gaps."""
+    gap1, gap2, edge = get_chipgaps(hdu)
+    return [[0, gap1[0]], [gap1[1] + 1, gap2[0]], [gap2[1] + 1, edge[0]]]
+
+
+def start_mjd(header):
+    """MJD of the start of the exposure, from the date and the time (UTC).
+
+    SALT gives no MJD-OBS, and its DATE-OBS has no time. Without this, astropy
+    fills in the MJD of midnight.
+    """
+    return Time(header['DATE-OBS'].strip() + 'T' + header['UTC-OBS'].strip(),
+                scale='utc').mjd
+
+
+def write_rectified(outfile, data, primary, w1, dw, strips, reference, key):
+    """Write a rectified frame with its bad pixel mask to rec/."""
+    ny, nx = data.shape
+    bpm = np.zeros((ny, nx), dtype=np.float32)
+    # SALT fills the chip gaps with interpolated values: mask them again. As
+    # before, each gap is a straight strip that covers the curved gap.
+    for strip in strips:
+        bpm[:, strip] = 1
+    primary['MJD-OBS'] = (start_mjd(primary), 'Start of the exposure (UTC)')
+    # Cover the other blank regions
+    bpm[data == 0] = 1
+    data = np.where(bpm == 1, 0.0, data).astype(np.float32)
+
+    sci = fits.ImageHDU(data, name='SCI')
+    for key, value, comment in (
+            ('CTYPE1', 'LAMBDA', 'Coordinate Type'),
+            ('CTYPE2', 'PIXEL', 'Coordinate Type'),
+            ('CD1_1', dw, 'WCS: Wavelength Dispersion in angstrom/pixel'),
+            ('CD2_1', 0.0, 'WCS: '), ('CD1_2', 0.0, 'WCS: '),
+            ('CD2_2', 1.0, 'WCS: '),
+            ('CRPIX1', 1.0, 'WCS: X Reference pixel'),
+            ('CRPIX2', 0.0, 'WCS: Y Reference pixel'),
+            ('CRVAL1', w1, 'WCS: X Reference value'),
+            ('CRVAL2', 0.0, 'WCS: Y Reference value'),
+            ('CDELT1', 1.0, 'WCS: X pixel size'),
+            ('CDELT2', 1.0, 'WCS: Y pixel size'),
+            ('DC-FLAG', 0, 'Dispersion Corrected image'),
+            ('BPMEXT', 2, 'Extension of the bad pixel mask'),
+            ('WAVESOLN', reference, 'Arc frame of the wavelength solution'),
+            ('WAVEKEY', key, 'SALT wavelength solution')):
+        sci.header[key] = (value, comment)
+    fits.HDUList([fits.PrimaryHDU(header=primary), sci,
+                  fits.ImageHDU(bpm, name='BPM')]).writeto(
+        outfile, overwrite=True, output_verify='silentfix')
+
+
+def rectify_original(data, primary, sol, folders, name, compared=None):
+    """Give an original frame what SALT gives its _wr frames, except the cosmic
+    ray cleaning.
+
+    name is its file. compared is SALT's _wr frame, if it is to be compared with that.
+    """
+    saltwave.replace_bad_pixels(data, primary, folders)
+    amps = saltwave.gain_corrections(primary, folders)
+    if amps:
+        why = 'which does not have them yet' if compared is None else (
+            'to compare it with %s, which is not corrected again' %
+            os.path.basename(compared))
+        print("  %s: applying SALT's amplifier gain corrections to this original "
+              'frame, %s' % (os.path.basename(name), why))
+        saltwave.apply_gain(data, amps)
+    return saltwave.rectify(data, sol)
+
+
+def count_cosmic_rays(data, crmask):
+    """A rougher check, for a frame that cannot be compared with its original."""
+    ny, nx = data.shape
+    lo, hi = ny // 5, 4 * ny // 5
+    profile = np.median(data[lo:hi, nx // 3:2 * nx // 3], axis=1)
+    row = lo + int(np.argmax(profile))
+    on = crmask[row - 5:row + 6].mean()
+    rest = np.delete(crmask, np.s_[row - 20:row + 21], axis=0)[lo:hi].mean()
+    if on > 4 * rest:
+        print('  WARNING: SALT flagged %.0f times more cosmic rays on the '
+              'target than on the sky.\n  It has probably cut into the '
+              'spectrum and left false dips. To check that, put the original '
+              'mbxgpP*.fits frame and SALT\'s wavelength_solutions_*.json next '
+              'to this one.' % (on / max(rest, 1e-9)))
+        warnings.append("SALT's cosmic ray cleaning has probably cut into the "
+                        'target in at least one frame. See the sorting stage.')
+
+
+def use_original(name, data, original, wave, good, outbase, choice):
+    """Has SALT's cleaning cut into the target, and should we undo it?
+
+    Only asks if the loss is significant.
+    """
+    result = cosmics.check(original, data, good)
+    if result is None:
+        print("  SALT's cosmic ray cleaning cannot be checked: the frame differs "
+              'from its original in other ways too')
+        return False
+    summary = ('lost more than %.0f%% of its flux at %.1f%% of wavelengths '
+               '(%.1f%% on the sky)' % (100 * cosmics.LOSS, 100 * result['cut'],
+                                        100 * result['cut_sky']))
+    if not result['significant']:
+        print("  SALT's cosmic ray cleaning is fine: the target " + summary)
+        return False
+    print("  WARNING: SALT's cosmic ray cleaning has cut into the target (row "
+          '%d).\n  It %s, mostly at:' % (result['row'], summary))
+    for first, last, loss in cosmics.worst_ranges(wave, result):
+        print('    %.0f-%.0f A: up to %.0f%%' % (first, last, 100 * loss))
+    skywave.save_and_show(
+        cosmics.plot, outbase + '_cosmics.png',
+        name + ": SALT's cosmic ray cleaning", wave, result,
+        show=choice == 'ask')
+    print('  Plot: %s_cosmics.png' % outbase)
+    if choice == 'ask':
+        answer = ''
+        while answer not in ('original', 'salt'):
+            try:
+                answer = runlog.ask(
+                    '  Use the original frame, cleaned by our own lax stage, or '
+                    "keep SALT's? original, salt [original]: ")
+            except EOFError:
+                answer = 'salt'
+            answer = answer.strip().lower() or 'original'
+            answer = {'o': 'original', 's': 'salt'}.get(answer, answer)
+        choice = answer
+        skywave.close_plots()
+    if choice == 'salt':
+        warnings.append("SALT's cosmic ray cleaning has cut into the target in "
+                        + name + ', which was used anyway. To use the original '
+                        'for such frames, run again with --cosmics suggested.')
+        return False
+    return True
+
+
+def matching_arc(frames, header, name):
+    """The closest arc with a _wr file at the same setting, or ''."""
+    arcs = []
+    for arc, files in frames.items():
+        if 'wr' in files:
+            other = fits.getheader(files['wr'])
+            if other['OBSTYPE'].strip() == 'ARC' and \
+                    other['CCDSUM'] == header['CCDSUM'] and \
+                    inputs.setting(other) == inputs.setting(header):
+                arcs.append(arc)
+    return min(arcs, default='', key=lambda arc: abs(
+        int(arc[-12:]) - int(name[-12:])))
+
+
+def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
+            cosmicchoice='ask'):
+    """Collect one target's frames, all on SALT's wavelength scale, in rec/.
+
+    Science frames come from SALT's *_wr.fits files. A frame without one (a
+    standard star) is put on the same scale with SALT's own solution. With
+    fromoriginal, that is done for every frame, so that cosmic rays are removed by
+    our own lax stage instead of by SALT. Otherwise that is offered for the
+    frames in which SALT's cosmic ray cleaning has cut into the target.
+    """
+    datafolders, frames, chosen = inputs.collect(paths)
+    allfolders = list(datafolders)
+    # _wr frames to take wavelengths from if SALT's file with them is not there
+    wrfiles = [files['wr'] for files in frames.values() if 'wr' in files]
+    for source in wavesources:
+        if os.path.isdir(source):
+            allfolders.append(source)
+            wrfiles += [files['wr'] for files in
+                        inputs.frames_in(source).values() if 'wr' in files]
+        else:
+            allfolders.append(os.path.dirname(source))
+            wrfiles.append(source)
+    solutions = saltwave.load_solutions(allfolders)
+    if not solutions:
+        print('No wavelength_solutions_*.json file in ' + ' or '.join(allfolders))
+
+    targets = inputs.targets_in(frames, chosen)
+    if objname is None:
+        if len(targets) != 1:
+            sys.exit('Choose the target with --object. Targets: %s' % (
+                ', '.join(sorted(targets)) or 'none'))
+        objname = list(targets)[0]
+    if objname not in targets:
+        sys.exit('No spectra of %s. Targets there: %s' % (
+            objname, ', '.join(sorted(targets)) or 'none'))
+
+    if cosmicchoice == 'ask' and is_standard(objname) and \
+            not interactive_standards:
+        cosmicchoice = 'suggested'
+
+    os.makedirs('work/rec', exist_ok=True)
+    arcs, written = {}, []
+    for name in sorted(targets[objname]):
+        files = dict(frames[name])
+        haswr = 'wr' in files
+        if fromoriginal and 'original' in files:
+            files.pop('wr', None)
+        source = files.get('wr') or files['original']
+        # the frame's own folder first, for SALT's gain and gap files
+        own = os.path.dirname(source) or '.'
+        folders = [own] + [f for f in allfolders if f != own]
+        with fits.open(source) as hdu:
+            primary = hdu[0].header.copy()
+            data = hdu['SCI'].data.astype(np.float64)
+            scihdr = hdu['SCI'].header.copy()
+            crmask = hdu['CRMASK'].data if 'CRMASK' in hdu else None
+        ny, nx = data.shape
+        night = (name[-12:-4], 'Night of the observation')
+        primary['NIGHT'] = night
+        outbase = 'work/rec/sci%05.2frec%s' % (
+            float(primary['GR-ANGLE']), inputs.frame_number(name))
+        try:
+            sol = saltwave.find_solution(primary, solutions, nx)
+        except saltwave.WaveError as error:
+            sol = None
+            if 'wr' not in files:
+                try:
+                    sol = saltwave.find_in_wr(primary, wrfiles, nx, folders)
+                except saltwave.WaveError:
+                    pass
+            if sol is None and 'wr' not in files:
+                message = ('%s was skipped: %s\n  An original frame needs the '
+                           'wavelengths of a science observation with the same '
+                           'setting. Give its archive, product/ folder or '
+                           '_wr.fits frame with --wavesol.' % (
+                               os.path.basename(source),
+                               error if solutions else 'there is no file with '
+                               'wavelength solutions.'))
+                if haswr:
+                    message += ' The _wr file of this frame works without it.'
+                warn(message)
+                continue
+
+        if sol is not None:
+            w1, dw = saltwave.output_grid(sol)
+            strips = saltwave.dead_columns(
+                sol, ny, saltwave.binning(primary)[0], folders)
+            reference, key = sol['reference'], sol['key']
+        else:
+            # A _wr file has all we need, except where the chip gaps are
+            w1, dw = scihdr['CRVAL1'], scihdr['CDELT1']
+            strips = saltwave.filled_gaps(data)
+            if strips is None:
+                warn('%s was skipped: the chip gaps could not be found. Put '
+                     'SALT\'s wavelength_solutions_*.json next to it.'
+                     % os.path.basename(source))
+                continue
+            reference, key = matching_arc(frames, primary, name), 'unknown'
+
+        if 'wr' in files:
+            # Already calibrated by SALT. Check that we picked its solution.
+            if abs(scihdr['CRVAL1'] - w1) > 0.01 or \
+                    abs(scihdr['CDELT1'] - dw) > 1e-5:
+                sys.exit('%s does not match the solution %s' % (source, key))
+            print('%s: wavelengths from SALT (%s)' % (
+                os.path.basename(source), key if sol else 'from its header'))
+            if 'original' in files and sol is not None:
+                with fits.open(files['original']) as hdu:
+                    header = hdu[0].header.copy()
+                    original = rectify_original(
+                        hdu['SCI'].data.astype(np.float64), header, sol, folders,
+                        files['original'], compared=source)
+                good = np.ones(nx, dtype=bool)
+                for strip in strips:
+                    good[strip] = False
+                if use_original(name, data, original, w1 + dw * np.arange(nx),
+                                good, outbase, cosmicchoice):
+                    print('  using the original frame')
+                    data, primary, source = original, header, files['original']
+                    # tells lax to go easy on this target
+                    primary['CRGENTLE'] = (True, 'Gentle cosmic ray cleaning')
+            elif crmask is not None:
+                count_cosmic_rays(data, crmask)
+        else:
+            if reference:
+                print('%s: applying the SALT solution %s (arc %s, night %s)' % (
+                    os.path.basename(source), key, reference, sol['night']))
+            else:
+                print('%s: applying the wavelengths of %s, worked out from its '
+                      'chip gaps' % (os.path.basename(source), sol['file']))
+                if '_ag' in os.path.basename(sol['file']) and \
+                        not saltwave.gain_corrections(primary, folders):
+                    print('  WARNING: SALT corrected the amplifier gains of that '
+                          'frame. The standard star needs the same, from SALT\'s '
+                          'auto_gain_correct_*.json.')
+            if sol['night'] != saltwave.night_of(primary):
+                print('  WARNING: this solution is from another night. Check '
+                      'the offsets in the skylines stage.')
+            data = rectify_original(data, primary, sol, folders, source)
+
+        if '_ff' in os.path.basename(source):
+            print('  WARNING: SALT flat-fielded this frame. The standard star '
+                  'needs the same flat, which is not applied here.')
+
+        primary['NIGHT'] = night
+        write_rectified(outbase + '.fits', data, primary, w1, dw, strips,
+                        reference, key)
+        written.append(outbase + '.fits')
+        if reference:
+            arcs[reference] = (sol, w1, dw, strips, key)
+    if not written:
+        sys.exit('None of the frames of %s could be used' % objname)
+    old = sorted(set(glob('work/rec/sci*rec*.fits')) - set(written))
+    if old:
+        warn('work/rec also has frames from an earlier run, which will be reduced '
+             'and combined too: %s. Delete the work folder first if you do not '
+             'want that.' % ', '.join(map(os.path.basename, old)))
+
+    # The arcs are only used to add an arc spectrum to each extraction
+    for name, (sol, w1, dw, strips, key) in sorted(arcs.items()):
+        files = frames.get(name, {})
+        if not files or ('wr' not in files and sol is None):
+            print('WARNING: arc %s was not found' % name)
+            continue
+        with fits.open(files.get('wr') or files['original']) as hdu:
+            primary = hdu[0].header.copy()
+            data = hdu['SCI'].data.astype(np.float64)
+        if 'wr' not in files:
+            data = saltwave.rectify(data, sol)
+        write_rectified('work/rec/arc%05.2frec%s.fits' % (
+            float(primary['GR-ANGLE']), inputs.frame_number(name)),
+            data, primary, w1, dw, strips, name, key)
+
+
+def choose_correction(points, choice):
+    """Return the wavelength correction to use, or None to keep SALT's."""
+    suggestion = skywave.suggest(points)
+    possible = ['keep'] + [kind for kind in skywave.TERMS
+                           if skywave.fit(points, kind) is not None]
+    print('  suggested: ' + suggestion)
+    if choice == 'suggested':
+        choice = suggestion
+    while choice == 'ask':
+        try:
+            answer = runlog.ask('  %s? [%s]: ' % (', '.join(possible), suggestion))
+        except EOFError:
+            answer = 'keep'
+        answer = answer.strip().lower() or suggestion
+        matches = [kind for kind in possible if kind.startswith(answer)]
+        if matches:
+            choice = matches[0]
+        else:
+            print('  Type one of these words, or its first letter.')
+    if choice not in possible:
+        print('  WARNING: too few sky lines for "%s", so the wavelengths are '
+              'kept' % choice)
+        choice = 'keep'
+    return None if choice == 'keep' else skywave.fit(points, choice)
+
+
+def skylines(choice='ask'):
+    """Compare SALT's wavelengths with the sky, and correct them if wanted.
+
+    The result goes to wav/, so rec/ always has SALT's own wavelengths and this
+    stage can be repeated with another choice.
+    """
+    os.makedirs('work/wav', exist_ok=True)
+    for f in find_files('work/rec/*rec*.fits', 'No frames for skylines.'):
+        outfile = f.replace('rec', 'wav')
+        with fits.open(f) as hdu:
+            if os.path.basename(f).startswith('arc'):
+                # extract corrects the arc like the frame it belongs to
+                hdu.writeto(outfile, overwrite=True)
+                continue
+            header = hdu['SCI'].header
+            wave = skywave.wavelengths(header, hdu['SCI'].data.shape[1])
+            sky, good = skywave.sky_spectrum(hdu['SCI'].data, hdu['BPM'].data)
+            points = skywave.measure(wave, sky, good)
+            standard = isstdstar(f)
+            print('\n%s: %s, %.0f-%.0f A' % (
+                os.path.basename(f), hdu[0].header['OBJECT'], wave[0], wave[-1]))
+            correction = None
+            if len(points) == 0:
+                print('  no sky lines could be measured; wavelengths are kept')
+            else:
+                bad = skywave.outliers(points)
+                used = points[~bad]
+                print('\n'.join(skywave.table(points, bad)))
+                first, last = used[0, 0], used[-1, 0]
+                if points[0, 0] < first or points[-1, 0] > last:
+                    print('  NOTE: an outlier is at the end of the measured range, '
+                          'where it cannot be checked from both sides. Look at '
+                          'the plot. Beyond %.0f-%.0f A a correction keeps its '
+                          'end value.' % (first, last))
+                if last - first < 0.6 * (wave[-1] - wave[0]):
+                    print('  WARNING: there are only sky lines from %.0f to '
+                          '%.0f A. Outside that range a correction keeps its '
+                          'end value, which is a guess.' % (first, last))
+                asking = choice == 'ask' and not standard
+                skywave.save_and_show(
+                    skywave.plot, outfile.replace('.fits', '.png'),
+                    '%s, %s' % (hdu[0].header['OBJECT'], os.path.basename(f)),
+                    wave, sky, good, points, bad, show=asking)
+                if standard:
+                    print("  standard star: SALT's wavelengths are kept")
+                else:
+                    correction = choose_correction(used, choice)
+                skywave.close_plots()
+            if correction is not None:
+                skywave.correct_frame(hdu, correction)
+                print('  wavelengths corrected (%s)' % correction['kind'])
+            elif not standard:
+                print("  SALT's wavelengths are kept")
+            skywave.write_keywords(header, correction)
+            hdu.writeto(outfile, overwrite=True)
+    print('\nPlots are in work/wav/')
+
+
+@in_work
+def slitnormalize():
+    """Correct for light lost towards the ends of the slit (wav/ to nrm/).
+
+    The loss is measured from sky lines in the frame itself, see slitlight.py. A
+    frame in which that is not possible is copied without a change.
+    """
+    for f in find_files('wav/*wav*.fits', 'No frames in wav/. Run skylines first.'):
+        with fits.open(f) as hdu:
+            if APPLY_SLIT_RESPONSE and os.path.basename(f).startswith('sci'):
+                sci, bpm = hdu['SCI'], hdu['BPM'].data
+                wave = skywave.wavelengths(sci.header, sci.data.shape[1])
+                points = skywave.measure(wave, *skywave.sky_spectrum(sci.data, bpm))
+                response, text = None, 'no sky lines could be measured'
+                if len(points):
+                    response, text = slitlight.response(
+                        sci.data.astype(float), bpm, wave,
+                        saltwave.binning(hdu[0].header)[1], np.median(points[:, 3]))
+                if response is None:
+                    print('%s: no slit response, because %s' % (
+                        os.path.basename(f), text))
+                else:
+                    print('%s: slit response %s' % (os.path.basename(f), text))
+                    sci.data = (sci.data / response[:, None]).astype(np.float32)
+                sci.header['SLITRESP'] = (response is not None,
+                                          'Corrected for light lost along the slit')
+            hdu.writeto(output_name(f, 'wav', 'nrm'), overwrite=True)
+
+
+@in_work
+def background():
+    """Subtract the sky, fitted along the slit in every column (nrm/ to bkg/).
+
+    The sky is a Legendre fit with 5 terms that rejects the target.  It is saved in
+    the SKY extension, and its median is added back for the cosmic ray cleaning.
+    """
+    for f in find_files('nrm/sci*nrm*.fits', 'No frames for background.'):
+        print('Subtracting the sky from ' + f)
+        fits.setval(f, 'DISPAXIS', value=1)
+        with fits.open(f) as hdu:
+            # In columns without any data, such as the chip gaps, fit1d would say
+            # "Singular solution" and also get the next column wrong. They are all
+            # zero, so let it fit that.
+            mask = hdu['BPM'].data.copy()
+            mask[:, ((mask > 0) | (hdu['SCI'].data == 0)).all(axis=0)] = 0
+            tofits('tmpbpm.fits', mask, overwrite=True)
+            # Leave out the ends of the slit: rows 52-949 with 4 pixel binning
+            ybin = saltwave.binning(hdu[0].header)[1]
+            rows = '%d:%d' % (204 // ybin + 1, 3796 // ybin)
+            # The background task is a wrapper for fit1d without its bpm option
+            iraf.unlearn(iraf.fit1d)
+            iraf.fit1d(input=f + '[SCI]', output='tmpbkg.fits', bpm='tmpbpm.fits',
+                       type='difference', sample=rows, axis=2,
+                       interactive='no', naverage='1', function='legendre',
+                       order=5, low_reject=1.0, high_reject=1.0, niterate=5,
+                       grow=0.0, mode='hl')
+            subtracted = fits.getdata('tmpbkg.fits')
+            sky = hdu['SCI'].data - subtracted
+            sky[0] = 0.0                 # the first row is always bad
+            # apall and the cosmic ray cleaning expect a sky level
+            hdu['SCI'].data[:] = subtracted + np.median(sky)
+            hdu['SCI'].data[0] = 0.0
+            hdu.append(fits.ImageHDU(sky, name='SKY'))
+            hdu.writeto(output_name(f, 'nrm', 'bkg'), overwrite=True)
+        os.remove('tmpbkg.fits')
+        os.remove('tmpbpm.fits')
+
+
+def standard_table(objname):
+    """The file with this standard star's flux, or None if it is not one.
+
+    The whole name must match, but not its spaces, hyphens and capitals.
+    """
+    def plain(name):
+        return re.sub(r'[^a-z0-9]', '', name.lower())
+    for table in sorted(glob(os.path.join(stdspath, 'm*.dat'))):
+        if plain(os.path.basename(table)[1:-4]) == plain(objname):
+            return table
+    return None
+
+
+def is_standard(objname):
+    """Is there a table of this star's flux?"""
+    return standard_table(objname) is not None
+
+
+def isstdstar(f):
+    """Is the object in this file a standard star?"""
+    return is_standard(fits.getval(f, 'OBJECT'))
+
+
+@in_work
+def lax(bright=False):
+    """Find cosmic rays with astroscrappy (bkg/ to lax/).
+
+    The mask goes to the CRM extension; fixpix replaces the pixels.  Frames that
+    SALT has already cleaned are passed on with an empty mask.  Bright targets get
+    gentler limits, so that they are not mistaken for cosmic rays themselves.
+    """
+    from astroscrappy import detect_cosmics
+    for f in find_files('bkg/*bkg*.fits', 'No sky-subtracted frames for lax.'):
+        with fits.open(f) as hdu:
+            sci, bpm = hdu['SCI'].data, hdu['BPM'].data
+            crmask = np.zeros_like(bpm)
+            if 'CRCLEAN' in hdu[0].header:
+                print(f + ': cosmic rays were already removed by SALT')
+            else:
+                gentle = bright or isstdstar(f) or 'CRGENTLE' in hdu[0].header
+                print('%s: finding cosmic rays%s' % (
+                    f, ', with the limits for bright targets' if gentle else ''))
+                sigclip, objlim = (10.0, 3.0) if gentle else (4.0, 1.0)
+                for first, last in chip_ranges(hdu):
+                    chip = np.s_[:, first:last]
+                    # The sky level is still in the frame, so none is given. The
+                    # default readout noise works well enough
+                    found, _ = detect_cosmics(
+                        sci[chip].astype(np.float32), inmask=bpm[chip] > 0,
+                        sigclip=sigclip, objlim=objlim, sigfrac=0.1, gain=1.0)
+                    crmask[chip] = found
+                    # Flag them with a large negative number
+                    sci[chip][found] = -1000000
+            hdu.append(fits.ImageHDU(crmask, name='CRM'))
+            hdu.writeto(output_name(f, 'bkg', 'lax'), overwrite=True)
+
+
+@in_work
+def fixpix():
+    """Interpolate over the cosmic rays that lax found.
+
+    Writes fix/ (with the sky) and fxb/ (without the sky).
+    """
+    for f in find_files('nrm/sci*nrm*.fits', 'No frames for fixpix.'):
+        print('Replacing cosmic rays in ' + f)
+        crmask = fits.getdata(f.replace('nrm', 'lax'), 'CRM')
+        # apall does not take a bad pixel mask, so the pixels are replaced
+        iraf.unlearn(iraf.fixpix)
+        iraf.flpr()
+        for source, folder in (('nrm', 'fix'), ('bkg', 'fxb')):
+            outname = output_name(f, 'nrm', folder)
+            with fits.open(f.replace('nrm', source)) as hdu:
+                hdu['SCI'].data[hdu['BPM'].data == 1] = 0
+                # Without the header of another extension: IRAF warns about CD1_1
+                # if that is only partly there
+                hdu.append(fits.ImageHDU(crmask, name='CRM'))
+                hdu.writeto(outname, overwrite=True)
+            iraf.fixpix(outname + '[SCI]', outname + '[CRM]', mode='hl')
+
+
+# Keywords that extract copies from the frame to its spectrum
+KEYWORDS = [
+    'CCDSUM', 'AIRMASS', 'EXPTIME', 'PROPID', 'PROPOSER', 'OBSERVER', 'OBSERVAT',
+    'SITELAT', 'SITELONG', 'INSTRUME', 'DETSWV', 'RA', 'PM-RA', 'DEC', 'PM-DEC',
+    'EQUINOX', 'EPOCH', 'DATE-OBS', 'TIME-OBS', 'UTC-OBS', 'TIMESYS', 'LST-OBS',
+    'JD', 'MOONANG', 'OBSMODE', 'DETMODE', 'SITEELEV', 'BLOCKID', 'PA', 'TELHA',
+    'TELRA', 'TELDEC', 'TELPA', 'TELAZ', 'TELALT', 'DECPANGL', 'TELTEM', 'PAYLTEM',
+    'MASKID', 'MASKTYP', 'GR-ANGLE', 'GRATING', 'FILTER']
+
+
+@in_work
+def extract(xsub=False):
+    """Extract 1D spectra with IRAF's apall (fix/ to x1d/).
+
+    The output has 5 bands: 0 optimally weighted spectrum, 1 unweighted spectrum,
+    2 sky, 3 error, 4 arc spectrum from the same rows.  With xsub, the
+    sky-subtracted frames in fxb/ are used instead of fix/.
+    """
+    folder = 'fxb' if xsub else 'fix'
+    if xsub:
+        print('Using the sky-subtracted frames')
+    for f in find_files('%s/*%s*.fits' % (folder, folder), 'No frames to extract.'):
+        outname = output_name(f, folder, 'x1d')
+        asking = interactive and (interactive_standards or not isstdstar(f))
+        if asking:
+            print("No continuum? Make nsum small (~-5) with 'line' centered on an "
+                  'emission line.')
+        elif interactive:
+            print('Extracting the standard star in %s without asking' % f)
+        ds9 = ds9display(f.replace(folder, 'fxb')) if asking else None
+
+        fits.setval(f, 'DISPAXIS', extname='SCI', value=1)
+        # apall does not replace an earlier extraction by itself
+        if os.path.exists(outname):
+            os.remove(outname)
+        iraf.unlearn(iraf.apall)
+        iraf.flpr()
+        try:
+            iraf.apall(input=f + '[SCI]', output=outname[:-len('.fits')],
+                       interactive='yes' if asking else 'no',
+                       review='no', line='INDEF', nsum=-1000, lower=-5, upper=5,
+                       b_function='legendre', b_order=5,
+                       b_sample='-200:-50,50:200', b_naverage=-10, b_niterate=5,
+                       b_low_reject=3.0, b_high_reject=3.0, nfind=1, t_nsum=15,
+                       t_step=15, t_nlost=200, t_function='legendre', t_order=5,
+                       t_niterate=5, t_low_reject=3.0, t_high_reject=3.0,
+                       background='fit', weights='variance', pfit='fit1d',
+                       clean='no', readnoise=5, gain=1.0, lsigma=4.0,
+                       usigma=4.0, mode='hl')
+        finally:
+            ds9close(ds9)
+            if asking:
+                irafwindow.finish()
+
+        arc = extract_arc(f)
+        header = fits.getheader(f)
+        with fits.open(outname, mode='update') as hdu:
+            bands = hdu[0].data
+            # With a single aperture, the arc has one dimension less
+            arc = np.broadcast_to(0.0 if arc is None else arc, bands.shape[1:])
+            hdu[0].data = np.concatenate([bands, [arc]]).astype(bands.dtype)
+            for key in KEYWORDS:
+                hdu[0].header[key] = header[key]
+            hdu[0].header['MJD-OBS'] = (start_mjd(header),
+                                        'Start of the exposure (UTC)')
+
+
+def extract_arc(f):
+    """The arc spectrum from the rows of the target in f, or None without an arc."""
+    header = fits.getheader(f, 'SCI')
+    names = glob('nrm/arc*nrm%s.fits' % inputs.frame_number(header['WAVESOLN']))
+    if not names:
+        print('WARNING: no arc frame for ' + f + ', so its arc band is empty')
+        return None
+    print('Extracting its arc: ' + names[0])
+    fits.setval(names[0], 'DISPAXIS', extname='SCI', value=1)
+    iraf.unlearn(iraf.apsum)
+    iraf.flpr()
+    iraf.apsum(input=names[0] + '[SCI]', output='tmparc',
+               references=f[:-len('.fits')] + '[SCI]', interactive='no',
+               find='no', edit='no', trace='no', fittrace='no',
+               extras='no', review='no', background='no', mode='hl')
+    arc = fits.getdata('tmparc.fits')
+    os.remove('tmparc.fits')
+    # Put the arc on the frame's wavelengths if skylines changed them
+    correction = skywave.read_keywords(header)
+    if correction is not None:
+        arc = skywave.apply(arc, skywave.wavelengths(header, arc.shape[-1]),
+                            correction)
+    return arc
+
+
+@in_work
+def split1d():
+    """Split each extracted spectrum into one file per chip (c1, c2, c3)."""
+    for f in find_files('x1d/sci*x1d????.fits', 'No extracted spectra to split.'):
+        with fits.open(f.replace('x1d', 'fxb')) as hdu:
+            chips = chip_ranges(hdu)
+        chips[0][0] = 1                  # the first pixel is almost always bad
+        w = spectrum_wcs(f)
+        for number, chip in enumerate(chips, 1):
+            lam = w.all_pix2world(chip, 0, 0, 0)[0]
+            iraf.scopy(f, '%sc%d' % (f[:-len('.fits')], number), w1=lam[0],
+                       w2=lam[1], format='multispec', rebin='no', clobber='yes')
+
+
+def spectrum_wcs(fname):
+    """The wavelength scale of a spectrum file.
+
+    The dates are left out: they do not matter here, and astropy complains
+    because SALT's DATE-OBS has no time.
+    """
+    header = fits.getheader(fname)
+    for key in ('DATE-OBS', 'MJD-OBS'):
+        header.remove(key, ignore_missing=True)
+    return WCS(header)
+
+
+def spectrum_of(fname, ap=0):
+    """Return the wavelength, flux and error of one extracted aperture."""
+    data = fits.getdata(fname).astype(float)
+    lam = spectrum_wcs(fname).all_pix2world(np.arange(data.shape[2]), 0, 0, 0)[0]
+    return lam, data[0, ap], data[3, ap]
+
+
+@in_work
+def stdsensfunc():
+    """Make a sensitivity curve per chip from the standard star (x1d/ to std/).
+
+    Does nothing for other objects.
+    """
+    for f in find_files('x1d/sci*x1d*c?.fits', 'No spectra for stdsensfunc.'):
+        if not isstdstar(f):
+            print('This is not a standard star, so no sensitivity curve is made')
+            return
+        header = fits.getheader(f)
+        table = standard_table(header['OBJECT'])
+        print('Sensitivity curve for %s from %s' % (f, os.path.basename(table)))
+        lam, spec, specerr = spectrum_of(f)
+        sens = saltcal.sensitivity(
+            lam, spec, specerr, table, extfile, airmass=header['AIRMASS'],
+            exptime=header['EXPTIME'], thresh=10)
+        os.makedirs('std', exist_ok=True)
+        name = os.path.basename(f).replace('x1d', 'sens').replace('sci', 'std')
+        # leave out 40 points at each end
+        np.savetxt('std/' + name.replace('.fits', '.dat'),
+                   np.transpose([lam, sens])[40:-40])
+
+
+@in_work
+def fluxcal(stdsfolder):
+    """Flux calibrate each chip (x1d/ to flx/).
+
+    Uses the standard star's curve for the same chip and grating angle, and the
+    extinction curve of the site.  A spectrum without a matching curve is skipped.
+    """
+    curves = sorted(glob(stdsfolder + '/std/*sens*c?.dat'))
+    if curves:
+        print('Sensitivity curves from %s/std' % stdsfolder)
+    for f in find_files('x1d/sci*x1d*c*.fits', 'No spectra to flux calibrate.'):
+        # Names are such as sci13.25x1d0036c1.fits and std13.25sens0036c1.dat
+        name = os.path.basename(f)
+        angle, chip = float(name[3:8]), name[-6]
+        matching = [c for c in curves if c[-5] == chip and abs(
+            float(os.path.basename(c)[3:8]) - angle) < standards.ANGLE]
+        if not matching:
+            print('%s: no standard star with grating angle %.2f' % (f, angle))
+            continue
+        print('%s: calibrated with %s' % (f, os.path.basename(matching[0])))
+        senswave, sens = np.loadtxt(matching[0], unpack=True)
+        with fits.open(f) as hdu:
+            header, data = hdu[0].header, hdu[0].data
+            for ap in range(data.shape[1]):
+                lam, spec, specerr = spectrum_of(f, ap)
+                data[0, ap], data[3, ap] = saltcal.flux_calibrate(
+                    lam, spec, specerr, senswave, sens, extfile,
+                    airmass=header['AIRMASS'], exptime=header['EXPTIME'])
+            hdu.writeto(output_name(f, 'x1d', 'flx'), overwrite=True)
+
+
+@in_work
+def trim():
+    """Cut the edge pixels off each chip (flx/ to trm/)."""
+    for f in find_files('flx/sci*c?.fits', 'No flux calibrated spectra to trim.'):
+        last = fits.getval(f, 'NAXIS1') - 2
+        w1, w2 = spectrum_wcs(f).wcs_pix2world([2, last], 0, 0, 0)[0]
+        iraf.sarith(input1=f, op='copy', output=output_name(f, 'flx', 'trm'),
+                    w1=int(w1), w2=int(w2), clobber='yes')
+
+
+def barycentric_velocity(combfile):
+    """Write the barycentric correction to the header and return it (km/s).
+
+    It is for the start of the first exposure, whose time is in the header.
+    """
+    hdr = fits.getheader(combfile)
+    when = Time(hdr['DATE-OBS'] + 'T' + hdr['UTC-OBS'], scale='utc')
+    where = EarthLocation.from_geodetic(20.8120 * u.deg, -32.3795 * u.deg,
+                                        1798 * u.m)
+    target = SkyCoord(hdr['RA'], hdr['DEC'], unit=(u.hourangle, u.deg))
+    bcv, hcv = [target.radial_velocity_correction(
+        kind, obstime=when, location=where).to_value(u.km / u.s)
+        for kind in ('barycentric', 'heliocentric')]
+    with fits.open(combfile, mode='update') as hdu:
+        hdu[0].header['BCV'] = (bcv, 'computed with astropy (km/s)')
+        hdu[0].header['HCV'] = (hcv, 'computed with astropy (km/s)')
+        hdu[0].header['GJDN'] = (when.jd, 'computed with astropy')
+    print('Barycentric velocity correction: %.4f km/s' % bcv)
+    return bcv
+
+
+@in_work
+def speccombine():
+    """Combine all chips and frames into sci_com.fits.
+
+    The spectra are first scaled to match where they overlap.  The barycentric
+    velocity correction is applied to the result.
+    """
+    fs = find_files('trm/sci*c?.fits', 'No flux calibrated spectra to combine.')
+    if not fs:
+        return
+    # Put them on the same wavelengths, to compare them. The variances are
+    # interpolated, which is not exact but close
+    grid = np.linspace(2000.0, 10000.0, 8001)
+    specs, errors = np.zeros((2, len(fs), len(grid)))
+    for i, f in enumerate(fs):
+        lam, flux, err = spectrum_of(f)
+        specs[i] = np.interp(grid, lam, flux, left=0.0, right=0.0)
+        errors[i] = np.sqrt(np.interp(grid, lam, err ** 2))
+    # The factors that make the spectra match, one for each file
+    exposures = [os.path.basename(f)[:-len('c1.fits')] for f in fs]
+    factors, uncertain = scaling.factors(specs, errors, exposures)
+    print('Each spectrum is multiplied by:')
+    for row in zip(map(os.path.basename, fs), factors, uncertain):
+        print('  %s  %.3f +- %.3f' % row)
+    if uncertain.max() > UNCERTAIN_SCALE:
+        warn('The target is too faint to tell how well the exposures match: their '
+             'scaling is uncertain by up to %.0f%%' % (100 * uncertain.max()))
+    # IRAF divides by these, and takes the list of spectra as one string
+    np.savetxt('flx/scales.dat', 1 / factors, fmt='%f')
+    combfile = 'sci_com.fits'
+    if os.path.exists(combfile):
+        os.remove(combfile)
+    iraf.scombine(', '.join(fs), combfile, scale='@flx/scales.dat',
+                  reject='avsigclip', logfile='')
+    # The header is that of the first spectrum
+    wave = fitshdr_to_wave(fits.getheader(combfile))
+    print('Combined %d spectra: %.0f-%.0f A, %.3f A per pixel' % (
+        len(fs), wave[0], wave[-1], wave[1] - wave[0]))
+    error = combined_uncertainty(fs, factors, wave)
+
+    # every exposure has a c1 file
+    headers = [fits.getheader(f) for f in fs if f.endswith('c1.fits')]
+    jd, airmass = [np.mean([h[key] for h in headers]) for key in ('JD', 'AIRMASS')]
+    exptime = np.sum([h['EXPTIME'] for h in headers])
+    print('Average JD %.5f, average airmass %.3f, total exposure time %.1f s' % (
+        jd, airmass, exptime))
+    average = 'average of multiple exposures'
+    with fits.open(combfile, mode='update') as hdu:
+        header = hdu[0].header
+        # These make no sense for the combined spectrum
+        for key in ('GR-ANGLE', 'FILTER', 'BANDID2', 'BANDID3', 'BANDID4'):
+            header.remove(key, ignore_missing=True)
+        header['JD'] = (jd, average)
+        header['EXPTIME'] = (exptime, 'sum of multiple exposures')
+        header['AIRMASS'] = (airmass, average)
+
+    bcv = barycentric_velocity(combfile)
+    iraf.dopcor(input=combfile, output='', redshift=-bcv, isvelocity='yes',
+                add='no', dispersion='yes', flux='no', verbose='no')
+    mjd = np.mean([start_mjd(h) for h in headers])
+    date = Time(mjd, format='mjd', scale='utc').isot
+    with fits.open(combfile, mode='update') as hdu:
+        header = hdu[0].header
+        header.comments['DOPCOR01'] = 'barycentric velocity correction applied'
+        # Until here, these are the time of a single exposure
+        header['MJD-OBS'] = (mjd, average)
+        header['DATE-OBS'] = (date, average)
+        header['UTC-OBS'] = header['TIME-OBS'] = (date.split('T')[1], average)
+    write_uncertainty(combfile, error)
+
+
+def combined_uncertainty(fs, factors, wave):
+    """The uncertainty of the combined spectrum, at the wavelengths wave."""
+    step = wave[1] - wave[0]
+    specs, errors = np.full((2, len(fs), len(wave)), np.nan)
+    for i, f in enumerate(fs):
+        lam, flux, err = spectrum_of(f)
+        # IRAF's first pixel can start a little before the spectrum
+        here = (wave > lam[0] - step) & (wave < lam[-1] + step)
+        specs[i, here] = np.interp(wave[here], lam, flux) * factors[i]
+        errors[i, here] = np.interp(wave[here], lam, err) * factors[i]
+    error, text = uncertainty.combine(step, specs, errors)
+    print('Uncertainty ' + text)
+    return error
+
+
+# The telluric bands (A), from Tom Matheson's Cal code, by way of Jeff Silverman
+TELLURIC_BANDS = [(6250., 6360.), (6450., 6530.), (6855., 7400.), (7580., 7720.)]
+
+
+def fitshdr_to_wave(hdr):
+    """Wavelength of every pixel of a spectrum with a linear scale."""
+    crval = float(hdr['CRVAL1'])
+    cdelt = float(hdr['CDELT1'])
+    nlam = float(hdr['NAXIS1'])
+    return np.arange(crval, crval + cdelt * nlam - 1e-4, cdelt)
+
+
+@in_work
+def mktelluric():
+    """Make the telluric correction from the standard star (tel/telcor.dat).
+
+    The continuum is interpolated across the telluric bands with a spline.  The
+    correction is the observed spectrum divided by that, at most 1, and exactly 1
+    outside the bands.
+    Does nothing for other objects.
+    """
+    if not find_files('sci_com.fits', 'No combined spectrum for mktelluric.'):
+        return
+    if not isstdstar('sci_com.fits'):
+        print('This is not a standard star, so no telluric correction is made')
+        return
+    spec, hdr = fits.getdata('sci_com.fits', header=True)
+    waves = fitshdr_to_wave(hdr)
+    error = read_uncertainty('sci_com.fits')
+    outside = np.ones(len(waves), dtype=bool)
+    for first, last in TELLURIC_BANDS:
+        outside &= (waves < first) | (waves > last)
+
+    noise = ndimage.gaussian_filter1d(np.abs(spec - savgol_filter(spec, 21, 3)),
+                                      100.0)
+    # Smooth the spectrum so that the spline doesn't go as crazy. This filter
+    # preserves the edges of absorption features
+    smoothed = savgol_filter(spec, 31, 3)
+    spline = interpolate.splrep(waves[outside], smoothed[outside],
+                                w=1 / noise[outside], k=2, s=10 * outside.sum())
+    continuum = np.where(outside, spec, interpolate.splev(waves, spline))
+    # The atmosphere only absorbs, so anything above 1 is noise or a continuum
+    # that is slightly too low
+    correction = np.minimum(spec / continuum, 1.0)
+    os.makedirs('tel', exist_ok=True)
+    np.savetxt('tel/telcor.dat', np.transpose([waves, correction]))
+    # and its uncertainty, which is 0 where nothing is corrected
+    if error is not None:
+        np.savetxt('tel/telerr.dat', np.transpose(
+            [waves, np.where(outside, 0.0, np.nan_to_num(error / continuum))]))
+
+
+def savestandard(savedfolder):
+    """Keep the standard star's results (std/ and tel/) for other nights.
+
+    They go to a folder such as 20261109.900 in savedfolder. Does nothing for
+    other objects.
+    """
+    frames = sorted(glob('work/rec/sci*rec*.fits'))
+    if not frames or not isstdstar(frames[0]):
+        print('This is not a standard star, so there is nothing to save')
+        return
+    try:
+        standards.save('work', savedfolder)
+    except OSError as error:
+        warn('The standard star could not be saved in %s: %s' % (
+            savedfolder, error))
+
+
+@in_work
+def telluric(stdsfolder):
+    """Divide out the telluric bands (sci_com.fits to final.fits).
+
+    The standard star's correction is first shifted and stretched in wavelength to
+    line up with the science spectrum.  It is not scaled with the airmass, because
+    SALT always observes at about the same one.
+    """
+    if not find_files('sci_com.fits', 'No combined spectrum for telluric.'):
+        return
+    stdfile = stdsfolder + '/tel/telcor.dat'
+    if not os.path.exists(stdfile):
+        print('WARNING: No telluric correction in %s. Reduce the standard star '
+              'first and give its folder with --stdfolder.' % stdsfolder)
+        return
+    spec, hdr = fits.getdata('sci_com.fits', header=True)
+    waves = fitshdr_to_wave(hdr)
+    telwave, telspec = np.loadtxt(stdfile, unpack=True)
+    scale, shift = align_telluric(waves, spec, telwave, telspec)
+    if abs(scale - 1.0) > 0.02 or abs(shift) > 10.0:
+        print('WARNING: the telluric bands do not line up (scale %.4f, shift %.1f '
+              'A), so the correction is not shifted' % (scale, shift))
+        scale, shift = 1.0, 0.0
+    telcorr = np.interp(waves, scale * telwave + shift, telspec)
+    corrected = spec / telcorr
+    tofits('final.fits', corrected, hdr=hdr, overwrite=True)
+
+    error = read_uncertainty('sci_com.fits')
+    if error is not None:
+        # Add the uncertainty of the correction. Older saved stars have none
+        errfile = stdsfolder + '/tel/telerr.dat'
+        telerr = np.zeros(len(waves))
+        if os.path.exists(errfile):
+            errwave, err = np.loadtxt(errfile, unpack=True)
+            telerr = np.interp(waves, scale * errwave + shift, err)
+        else:
+            print('This standard star was saved without the uncertainty of its '
+                  'telluric correction, so that is left out')
+        # and what is typically left of the bands
+        left = uncertainty.TELLURIC * (1 - telcorr)
+        error = np.sqrt(error ** 2 + (corrected * telerr) ** 2) / telcorr
+        error = np.hypot(error, corrected * left)
+        write_uncertainty('final.fits', error)
+    print('Telluric correction applied. Saved work/final.fits')
+
+
+def align_telluric(wave, flux, telwave, telspec):
+    """The scale and shift that make the telluric correction match a spectrum.
+
+    They maximise the normalised correlation of the two.
+    """
+    def mismatch(p):
+        """1 / correlation, for scale p[0] and shift p[1]."""
+        shifted = np.interp(wave, p[0] * telwave + p[1], telspec, left=1.0,
+                            right=1.0)
+        norm = np.dot(flux, flux) * np.dot(shifted, shifted)
+        return abs(norm ** 0.5 / np.dot(flux, shifted))
+    return optimize.minimize(mismatch, [1.0, 0.0], method='Nelder-Mead').x
+
+
+def sky_strength(wave, bcv):
+    """Brightness of the sky lines over the target, averaged over the frames.
+
+    The sky is at rest on Earth, so it is shifted by the barycentric velocity.
+    """
+    total, count = np.zeros(len(wave)), np.zeros(len(wave))
+    for f in sorted(glob('x1d/sci*x1d*c?.fits')):
+        lam, target, _ = spectrum_of(f)
+        sky = fits.getdata(f)[2, 0]
+        lines = cleaning.line_strength(sky.astype(float), target.astype(float))
+        lam = lam * (1 + bcv / 299792.458)
+        # the outermost pixels are bad
+        lines = np.interp(wave, lam[3:-3], lines[3:-3], left=-1, right=-1)
+        total[lines >= 0] += lines[lines >= 0]
+        count[lines >= 0] += 1
+    return total / np.maximum(count, 1)
+
+
+def line_width(step):
+    """FWHM of a line (A), from the sky lines, for pixels of step A."""
+    widths = []
+    for f in sorted(glob('wav/sci*wav*.fits')):
+        with fits.open(f) as hdu:
+            wave = skywave.wavelengths(hdu['SCI'].header,
+                                       hdu['SCI'].data.shape[1])
+            points = skywave.measure(wave, *skywave.sky_spectrum(
+                hdu['SCI'].data, hdu['BPM'].data))
+        if len(points):
+            widths.append(np.median(points[:, 3]))
+    # In a wide slit the seeing sets the width of the target's lines instead.
+    # 7 pixels is about 1.5 arcsec.
+    return min(widths + [7 * step])
+
+
+def ask_cleaning(count):
+    """Ask for a go-ahead for count changes.
+
+    Returns the numbers of those to make, or None to stop.
+    """
+    every = set(range(1, count + 1))
+    while True:
+        try:
+            answer = runlog.ask('  Make these changes? yes, no, or the numbers to '
+                                'leave out, such as 2,5 [yes]: ')
+        except EOFError:
+            return None
+        answer = answer.strip().lower() or 'yes'
+        if 'yes'.startswith(answer):
+            return every
+        if 'no'.startswith(answer):
+            return None
+        numbers = re.split(r'[\s,]+', answer.strip(' ,'))
+        if all(n.isdigit() and int(n) in every for n in numbers):
+            return every - {int(n) for n in numbers}
+        print('  Type yes, no, or numbers from 1 to %d.' % count)
+
+
+@in_work
+def clean():
+    """Remove sky and telluric residuals and spikes (final.fits to clean.fits).
+
+    The changes are listed and shown, and made after a go-ahead, or always with
+    --noninteractive. final.fits is not changed. The result is also saved next to
+    work/ under its final name, as FITS and as text with the wavelength (A), flux
+    and uncertainty. The changes are in the header and in clean.png.
+    """
+    if not os.path.exists('final.fits'):
+        print('WARNING: No final.fits to clean.')
+    elif isstdstar('final.fits'):
+        print('Standard stars are not cleaned')
+    else:
+        clean_target()
+
+
+def clean_target():
+    """The clean stage for a target, in its work folder."""
+    header = fits.getheader('final.fits')
+    flux = fits.getdata('final.fits').astype(float)
+    wave = fitshdr_to_wave(header)
+    # the telluric correction, as it was shifted for this spectrum
+    before = fits.getdata('sci_com.fits').astype(float)
+    transmission = np.divide(before, flux, out=np.ones(len(flux)),
+                             where=flux != 0)
+    cleaned, done = cleaning.clean(
+        wave, flux, sky_strength(wave, header.get('BCV', 0.0)),
+        transmission, line_width(wave[1] - wave[0]))
+    changes = cleaning.changes(done)
+    lines = ['%.0f-%.0f A  %s' % (wave[pixels[0]], wave[pixels[-1]], kind)
+             for pixels, kind in changes]
+    print('Proposed changes to final.fits:' if changes else
+          'Nothing needs to be cleaned')
+    for number, line in enumerate(lines, 1):
+        print('  %3d. %s' % (number, line))
+    nights = [saltwave.night_of(fits.getheader(f))
+              for f in glob('rec/sci*rec*.fits')]
+    name = '%s-SALT-%s' % (
+        inputs.folder_name(header['OBJECT'].strip()),
+        min(nights or [header['DATE-OBS'][:10].replace('-', '')]))
+    title = '%s, final.fits and the proposed cleaning' % header['OBJECT']
+    skywave.save_and_show(cleaning.plot, 'clean.png', title, wave, flux, cleaned,
+                          done, show=interactive and bool(changes))
+    chosen = set(range(1, len(changes) + 1))
+    if interactive and changes:
+        print('  They are numbered in the plot. Look for real narrow lines.')
+        chosen = ask_cleaning(len(changes))
+        skywave.close_plots()
+    if chosen is None:
+        print('Nothing was changed or saved. The spectrum without cleaning is '
+              'work/final.fits.')
+        old = [f for f in ('work/clean.fits', name + '.fits', name + '.dat')
+               if os.path.exists(os.path.join('..', f))]
+        if old:
+            print('These are still from an earlier run: ' + ', '.join(old))
+        print('To be asked again: rusalt_claude.py --stages clean')
+        return
+    if len(chosen) < len(changes):
+        for number, (pixels, _) in enumerate(changes, 1):
+            if number not in chosen:
+                cleaned[pixels], done[pixels] = flux[pixels], 0
+        cleaning.plot('clean.png', header['OBJECT'], wave, flux, cleaned, done)
+    header['CLEANED'] = (int((done > 0).sum()), 'Pixels replaced by clean')
+    for number in sorted(chosen):
+        header['HISTORY'] = 'clean: ' + lines[number - 1]
+    error = read_uncertainty('final.fits')
+    if error is not None:
+        # A replaced pixel was not really measured
+        error = np.hypot(error, cleaned - flux)
+    tofits('clean.fits', cleaned, hdr=header, overwrite=True)
+    if error is not None:
+        write_uncertainty('clean.fits', error)
+    shutil.copyfile('clean.fits', os.path.join('..', name + '.fits'))
+    with open(os.path.join('..', name + '.dat'), 'w') as fout:
+        if error is None:
+            print('WARNING: final.fits has no uncertainty. Run the speccombine and '
+                  'later stages again to get it.')
+            for pair in zip(wave, cleaned):
+                fout.write('%.15g  %.6E\n' % pair)
+        else:
+            for row in zip(wave, cleaned, error):
+                fout.write('%.15g  %.6E  %.6E\n' % row)
+    print('Made %d of %d changes. Saved work/clean.fits, %s.fits and %s.dat' % (
+        len(chosen), len(changes), name, name))
+
+
+def main():
+    """Run the pipeline with the options from the command line."""
+    global interactive, interactive_standards
+    parser = argparse.ArgumentParser(
+        description='Reduce long-slit RSS SALT data. Available stages are: %s.'
+        % ', '.join(allstages))
+    parser.add_argument(
+        'input', nargs='*',
+        help="SALT's .tar.bz2 archive, a folder with its product files, or "
+        'mbxgpP*_wr.fits or mbxgpP*.fits frames. The default is the current '
+        'folder. The files are not changed.')
+    parser.add_argument(
+        '--stages', default='all',
+        help='Stages to run: "all", one stage, a comma separated list, a range '
+        '"first-last", or "first+" for a stage and all after it.')
+    parser.add_argument(
+        '--object', default=None,
+        help='Reduce only this target (as in the OBJECT keyword), in the current '
+        'folder. Without it, if there are several, you can choose, and each one '
+        'gets its own folder.')
+    parser.add_argument(
+        '--wavesol', action='append', default=[], metavar='SOURCE',
+        help='Where to find the wavelengths for a standard star: the .tar.bz2 '
+        'archive, product folder or a _wr.fits frame of a science observation '
+        'with the same setting, from any night. Can be repeated.')
+    parser.add_argument(
+        '--stdfolder', default=None,
+        help='Folder where the standard star was reduced, or one with its std and '
+        'tel folders. The default is the star reduced in the same run, or else '
+        'the saved one from the closest night.')
+    parser.add_argument(
+        '--standards', default=None, metavar='FOLDER',
+        help='Folder in which standard stars are saved for other nights. The '
+        'default is the closest folder called "standards" up to three levels '
+        'above the current one, or a new one next to the current folder.')
+    parser.add_argument(
+        '--from-original', action='store_true',
+        help="Use SALT's mbxgpP*.fits frames and wavelength solution, but not "
+        'its cosmic ray cleaning.')
+    parser.add_argument(
+        '--bright', action='store_true',
+        help='Less aggressive cosmic ray removal for bright objects.')
+    parser.add_argument(
+        '--xsub', action='store_true',
+        help='Extract from the 2D background subtracted image.')
+    parser.add_argument(
+        '--cosmics', default=None, choices=['ask', 'salt', 'suggested'],
+        help="What to do with a frame in which SALT's cosmic ray cleaning has cut "
+        "into the target: ask, keep SALT's frame, or use the original as "
+        'suggested. The default is to ask, or salt with --noninteractive.')
+    parser.add_argument(
+        '--skylines', default=None, dest='skychoice',
+        choices=['ask', 'keep', 'suggested'] + list(skywave.TERMS),
+        help="What the skylines stage does with the science frames' wavelengths. "
+        'The default is to ask, or to keep them with --noninteractive.')
+    parser.add_argument(
+        '--noninteractive', action='store_true',
+        help='Let apall find and trace the brightest object by itself. This is '
+        'always done for standard stars.')
+    parser.add_argument(
+        '--interactive-standards', action='store_true',
+        help='Extract standard stars interactively too.')
+    args = parser.parse_args()
+    runlog.start()
+    interactive = not args.noninteractive
+    interactive_standards = args.interactive_standards
+    args.wavesol = inputs.wavelength_sources(args.wavesol)
+    paths = args.input
+    if args.object is None and (paths or 'sorting' in choose_stages(args.stages)):
+        found, frames, chosen = inputs.collect(paths or ['.'])
+        targets = inputs.targets_in(frames, chosen)
+        if not targets:
+            sys.exit('No RSS spectra (mbxgpP*_wr.fits or mbxgpP*.fits) in %s. '
+                     "Give SALT's .tar.bz2 file, a folder or the frames." %
+                     ', '.join(found))
+        if len(targets) > 1:
+            # Files that were named, and folders (the archives are unpacked now)
+            files = [p for p in paths if os.path.isfile(p) and
+                     not inputs.ARCHIVE.search(p)]
+            run_targets(targets, args, files + found)
+            sys.exit()
+    run(dostages=args.stages, stdsfolder=args.stdfolder,
+        savedfolder=args.standards, paths=paths or ['.'],
+        objname=args.object, wavesources=args.wavesol, brightstar=args.bright,
+        xsub=args.xsub, fromoriginal=args.from_original,
+        skychoice=args.skychoice or ('ask' if interactive else 'keep'),
+        cosmicchoice=args.cosmics or ('ask' if interactive else 'salt'))
+    print('Thanks for using this pipeline!')
+
+
+if __name__ == '__main__':
+    main()

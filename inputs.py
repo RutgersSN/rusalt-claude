@@ -1,0 +1,213 @@
+"""Find the frames to reduce: in a SALT archive, in a folder, or given by name.
+
+A frame has a name such as mbxgpP202611090058 and up to two files: the original
+(mbxgpP202611090058.fits) and SALT's calibrated one, which ends in _wr.fits.
+
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+"""
+
+import os
+import re
+import shutil
+import sys
+import tarfile
+from glob import glob
+
+from astropy.io import fits
+
+import runlog
+
+ARCHIVE = re.compile(r'\.(tar(\.(bz2|gz|xz))?|tbz2?|tgz)$')
+FRAME = re.compile(r'(mbxg?pP\d{12})(_\w+)?\.fits$')
+# What is needed from an archive
+WANTED = re.compile(r'(mbxg?pP\d{12}(_\w+)?\.fits|mRSSBpm\w*\.fits|.*\.json)$')
+# What is needed if it is only used for its wavelength solutions
+SOLUTIONS = re.compile(r'.*\.json$')
+
+
+def frame_number(filename):
+    """The 4-digit image number of an mbxgpPyyyymmddnnnn*.fits file."""
+    match = re.match(r'mbxg?pP\d{8}(\d{4})', os.path.basename(filename))
+    return match.group(1) if match else None
+
+
+def unpack(archive, parent='.', solutions=False):
+    """Copy the pipeline's files from an archive's product/ folder.
+
+    They go to parent/<name of the archive>/product, which is returned. If that
+    is there already, it is used as it is.  With solutions, only the files with
+    the wavelength solutions are copied, to <name of the archive>/wavelengths.
+    """
+    name = ARCHIVE.sub('', os.path.basename(archive))
+    folder = os.path.join(parent, name)
+    product = os.path.join(folder, 'product')
+    if os.path.isdir(product):
+        print('Using %s, unpacked earlier from %s' % (product, archive))
+        return product
+    wanted = WANTED
+    if solutions:
+        wanted = SOLUTIONS
+        product = os.path.join(folder, 'wavelengths')
+        if os.path.isdir(product):
+            return product
+    print('Unpacking %s to %s (this can take a minute)' % (archive, product))
+    # Work in a temporary folder, so an interrupted run leaves no partial one
+    partial = product + '.partial'
+    shutil.rmtree(partial, ignore_errors=True)
+    os.makedirs(partial)
+    count = 0
+    try:
+        with tarfile.open(archive, 'r|*') as tar:
+            for member in tar:
+                parts = member.name.split('/')
+                if not member.isfile() or 'product' not in parts[:-1] or \
+                        not wanted.match(parts[-1]):
+                    continue
+                # Only the file name is used, never the path in the archive
+                with tar.extractfile(member) as source, \
+                        open(os.path.join(partial, parts[-1]), 'wb') as target:
+                    shutil.copyfileobj(source, target)
+                count += solutions or parts[-1].endswith('.fits')
+    except (tarfile.TarError, EOFError, OSError) as error:
+        shutil.rmtree(partial, ignore_errors=True)
+        sys.exit('Could not unpack %s: %s' % (archive, error))
+    if count == 0:
+        shutil.rmtree(partial, ignore_errors=True)
+        sys.exit('%s has no %s in a product/ folder' % (
+            archive, "wavelength solutions (.json)" if solutions else
+            'RSS frames (mbxgpP*.fits)'))
+    os.rename(partial, product)
+    return product
+
+
+def frames_in(folder):
+    """Return {frame name: {'original': file, 'wr': file}} for the RSS frames."""
+    frames = {}
+    for path in sorted(glob(os.path.join(folder, 'mbx*pP*.fits'))):
+        match = FRAME.match(os.path.basename(path))
+        if match is None:
+            continue
+        suffix = match.group(2) or ''
+        if suffix == '':
+            frames.setdefault(match.group(1), {})['original'] = path
+        elif suffix.endswith('_wr'):
+            frames.setdefault(match.group(1), {})['wr'] = path
+    return frames
+
+
+def collect(paths):
+    """Find the frames in archives, folders and files.
+
+    Returns the folders, all their frames, and the names of the frames to
+    reduce (None for all of them).
+    """
+    folders, frames, given = [], {}, {}
+    for path in paths:
+        if os.path.isdir(path):
+            # SALT's unpacked archive has the frames in product/
+            product = os.path.join(path, 'product')
+            folder = product if os.path.isdir(product) else path
+        elif not os.path.exists(path):
+            sys.exit('There is no file or folder %s' % path)
+        elif ARCHIVE.search(path):
+            folder = unpack(path)
+        else:
+            match = FRAME.match(os.path.basename(path))
+            suffix = match.group(2) or '' if match else None
+            if suffix is None or (suffix and not suffix.endswith('_wr')):
+                print('Ignoring %s: only mbxgpP*_wr.fits and mbxgpP*.fits '
+                      'frames can be used' % path)
+                continue
+            given.setdefault(match.group(1), {})[
+                'wr' if suffix else 'original'] = path
+            folder = os.path.dirname(path) or '.'
+        if folder not in folders:
+            folders.append(folder)
+            for name, files in frames_in(folder).items():
+                frames.setdefault(name, {}).update(files)
+    for name, files in given.items():
+        frames[name].update(files)
+        if 'wr' not in files:
+            # the original was asked for, so do not use SALT's cleaned frame
+            frames[name].pop('wr', None)
+    if not folders:
+        sys.exit('No frames to reduce')
+    return folders, frames, set(given) or None
+
+
+def wavelength_sources(paths):
+    """Turn what was given with --wavesol into folders and _wr files.
+
+    Each can be a folder, an archive or a _wr frame, whose folder is searched too.
+    """
+    sources = []
+    for path in paths:
+        if os.path.isdir(path):
+            product = os.path.join(path, 'product')
+            sources.append(product if os.path.isdir(product) else path)
+        elif not os.path.exists(path):
+            sys.exit('There is no file or folder %s' % path)
+        elif ARCHIVE.search(path):
+            sources.append(unpack(path, solutions=True))
+        elif path.endswith('_wr.fits'):
+            sources.append(path)
+        else:
+            sys.exit('--wavesol needs a folder, an archive or a _wr.fits frame, '
+                     'not %s' % path)
+    return [os.path.abspath(source) for source in sources]
+
+
+def setting(header):
+    """What a standard star must share with the target."""
+    return (header['GRATING'].strip(), round(float(header['GRTILT']), 3),
+            round(float(header['CAMANG']), 3))
+
+
+def targets_in(frames, chosen=None):
+    """Return {object: {frame name: setting}} for the spectra."""
+    targets = {}
+    for name in sorted(chosen or frames):
+        files = frames[name]
+        header = fits.getheader(files.get('original') or files['wr'])
+        if str(header.get('OBSTYPE', '')).strip() == 'OBJECT' and \
+                str(header.get('GRATING', '')).startswith('P'):
+            targets.setdefault(header['OBJECT'].strip(), {})[name] = \
+                setting(header)
+    return targets
+
+
+def folder_name(objname):
+    """The object's name with characters that are awkward in a folder replaced."""
+    return re.sub(r'[^\w.+-]+', '_', objname)
+
+
+def ask_targets(names, descriptions):
+    """Let the user pick from a numbered list. Return means all of them."""
+    for i, name in enumerate(names):
+        print('  %d. %s' % (i + 1, descriptions[name]))
+    while True:
+        try:
+            answer = runlog.ask('Which ones do you want to reduce? Numbers '
+                                'separated by commas, or Return for all: ')
+        except EOFError:
+            sys.exit('Nothing was chosen')
+        picks = [a.strip() for a in answer.split(',') if a.strip()]
+        if not picks:
+            return list(names)
+        if all(p.isdigit() and 1 <= int(p) <= len(names) for p in picks):
+            return [n for i, n in enumerate(names) if str(i + 1) in
+                    [str(int(p)) for p in picks]]
+        print('Type numbers from 1 to %d.' % len(names))
+
+
+def best_standard(target, standards):
+    """The standard star with the most of the target's settings.
+
+    Returns its name (or None) and the target's settings that it lacks.
+    """
+    wanted = set(target.values())
+    best = max(standards, default=None, key=lambda name: len(
+        wanted & set(standards[name].values())))
+    if best is None or not wanted & set(standards[best].values()):
+        return None, wanted
+    return best, wanted - set(standards[best].values())

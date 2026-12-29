@@ -1,0 +1,18 @@
+! The look of the xgterm windows of this environment. 20-xgterm.sh copies this file to
+! share/X11/app-defaults in the environment. Settings in your ~/.Xdefaults, or on the
+! command line of xgterm, come before these.
+xgterm*background:     DarkSlateGray
+xgterm*foreground:     MistyRose
+xgterm*cursorColor:    MistyRose
+xgterm*scrollBar:      True
+xgterm*ttyModes:       erase ^?
+xgterm*Font:           -*-lucidatypewriter-medium-*-*-*-12-*-*-*-*-*-*-*
+
+! The menus, as in xgterm itself when it has no such file
+XGterm*SimpleMenu*menuLabel.vertSpace: 100
+XGterm*SimpleMenu*HorizontalMargins: 16
+XGterm*SimpleMenu*Sme.height: 16
+XGterm*SimpleMenu*Cursor: left_ptr
+XGterm*mainMenu.Label: Main Options
+XGterm*vtMenu.Label: VT Options
+XGterm*fontMenu.Label: VT Fonts
