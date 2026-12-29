@@ -445,6 +445,15 @@ to air wavelengths.
 `python -m pytest tests` needs no IRAF. Set `RUSALT_SAMPLE` to SALT's product
 folder to also compare our rectified arcs with SALT's.
 
+## Version History
+
+This `rusalt_claude` pipeline is based on the original [rusalt](https://github.com/cmccully/rusalt)
+written by Curtis McCully. It was based on tools in [PySALT](https://doi.org/10.1117/12.857000), written
+by Steve Crawford, et al. The `rusalt` pipeline was heavily modified and updated by Viraj Pandya, 
+Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with 
+[updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
+basis of `rusalt_claude`.
+
 ## License
 
 MIT, see `LICENSE`. The bundled programs and data from others keep their own licenses,
