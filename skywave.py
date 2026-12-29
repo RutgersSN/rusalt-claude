@@ -301,6 +301,20 @@ def save_and_show(function, filename, *args, show=False):
         _windows.append(process)
 
 
+def show_editor(function, *args):
+    """Open function(connection, *args) in a window, like save_and_show.
+
+    Returns the other end of the connection.
+    """
+    context = multiprocessing.get_context('spawn')
+    connection, other = context.Pipe()
+    process = context.Process(target=function, args=(other,) + args, daemon=True)
+    process.start()
+    other.close()
+    _windows.append(process)
+    return connection
+
+
 def close_plots():
     """Close the windows opened by save_and_show."""
     while _windows:

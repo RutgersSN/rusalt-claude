@@ -1,4 +1,5 @@
 """The clean stage, with made-up spectra. Needs no IRAF."""
+import multiprocessing
 import os
 import sys
 
@@ -75,13 +76,99 @@ def test_residuals_are_removed_only_where_expected():
     assert np.abs(cleaned / smooth - 1)[~near].max() < 0.04
 
 
+def proposal(flux, **kwargs):
+    return cleaning.Edits(WAVE, flux, *run(flux, **kwargs), WIDTH)
+
+
+def spiky():
+    """A spectrum with three spikes that are found, and its Edits."""
+    smooth, flux = spectrum(0.002)
+    for start in (1000, 2000, 3000):
+        flux[start:start + 2] *= 1.5
+    edits = proposal(flux)
+    assert len(edits.items) == 3
+    return smooth, flux, edits
+
+
 @pytest.mark.parametrize('answers, chosen', [
-    ([''], {1, 2, 3}), (['y'], {1, 2, 3}), (['NO'], None), ([], None),
-    (['2'], {1, 3}), (['1, 3'], {2}), (['4', 'maybe', '1 2 3'], set())])
+    ([''], [1, 2, 3]), (['y'], [1, 2, 3]), (['NO'], None), ([], None),
+    (['2', ''], [1, 3]), (['1, 3', 'yes'], [2]), (['2', '2', ''], [1, 2, 3]),
+    (['4', 'maybe', '1 2 3', ''], []), (['4500-4510', ''], [1, 2, 3, 4]),
+    (['4500-4510, 1', '4', ''], [2, 3]), (['2', 'no'], None)])
 def test_go_ahead(monkeypatch, answers, chosen):
     def answer(_):
         if not answers:
             raise EOFError
         return answers.pop(0)
     monkeypatch.setattr('builtins.input', answer)
-    assert rusalt_claude.ask_cleaning(3) == chosen
+    _, _, edits = spiky()
+    assert rusalt_claude.ask_cleaning(edits) == (chosen is not None)
+    assert chosen is None or edits.numbers() == chosen
+
+
+def test_changes_from_the_plot_are_used(monkeypatch):
+    ours, plot = multiprocessing.Pipe()
+    _, _, edits = spiky()
+    _, _, other = spiky()
+    other.toggle(1)
+    other.add(4500, 4510)
+    plot.send(other.state())
+    answers = ['6000-6010', '']
+    monkeypatch.setattr('builtins.input', lambda _: answers.pop(0))
+    assert rusalt_claude.ask_cleaning(edits, ours)
+    assert edits.numbers() == [2, 3, 4, 5]
+    assert len(plot.recv()[0]) == 5
+
+
+def test_changes_that_are_left_out_restore_the_spectrum():
+    smooth, flux, edits = spiky()
+    cleaned, done = edits.result()
+    assert np.abs(cleaned / smooth - 1).max() < 0.03
+    edits.toggle(2)
+    cleaned, done = edits.result()
+    near = np.abs(WAVE - WAVE[2000]) < 20
+    assert np.array_equal(cleaned[near], flux[near]) and not done[near].any()
+
+
+@pytest.mark.parametrize('height, fwhm', [(0.1, 7), (-0.1, 7), (0.05, 10), (0.5, 3)])
+@pytest.mark.parametrize('off', [-6, 0, 6])
+def test_a_feature_is_found_near_the_wavelength(height, fwhm, off):
+    smooth, flux = spectrum()
+    flux *= 1 + height * line(6200, fwhm)
+    edits = cleaning.Edits(WAVE, flux, flux.copy(), np.zeros(len(flux), int), WIDTH)
+    number = edits.add(6200 + off)
+    pixels = edits.items[number - 1][0]
+    assert WAVE[pixels[0]] < 6200 < WAVE[pixels[-1]] and len(pixels) < 4 * fwhm + 4
+    cleaned, done = edits.result()
+    assert np.abs(cleaned / smooth - 1)[done > 0].max() < 0.02
+    assert np.array_equal(cleaned[done == 0], flux[done == 0])
+
+
+def test_ranges():
+    smooth, flux = spectrum()
+    edits = cleaning.Edits(WAVE, flux, flux.copy(), np.zeros(len(flux), int), WIDTH)
+    assert edits.add(100) is None and edits.add(100, 200) is None
+    assert edits.add(4100, 8900) is None
+    for first, last in ((4000, 4010), (6000, 6020), (6015, 6030), (8990, 9100)):
+        assert edits.add(first, last)
+    cleaned, done = edits.result()
+    assert done.sum() == cleaning.ADDED * (11 + 31 + 10)
+    assert np.abs(cleaned / smooth - 1).max() < 0.05
+
+
+def test_finding_the_change_at_a_click():
+    _, _, edits = spiky()
+    place = WAVE[2000]
+    assert edits.at(place, 1) == 2 and edits.at(place + 9, 10) == 2
+    assert edits.at(place + 50, 10) is None
+    edits.add(place - 10, place + 10)
+    assert edits.at(place, 1) == 4
+
+
+def test_reading_places():
+    assert cleaning.read_places('') == []
+    assert cleaning.read_places('5461, 6352 - 6340.5 7000') == [
+        (5461, None), (6340.5, 6352), (7000, None)]
+    for text in ('a', '5461-', '-3', '1-2-3'):
+        with pytest.raises(ValueError):
+            cleaning.read_places(text)

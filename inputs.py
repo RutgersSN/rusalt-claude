@@ -181,6 +181,13 @@ def folder_name(objname):
     return re.sub(r'[^\w.+-]+', '_', objname)
 
 
+def work_folder(objname, names):
+    """The folder for the intermediate files of an object, such as
+    work/SN2026ahvu-20261109. names are its frames; the first night counts."""
+    return os.path.join('work', '%s-%s' % (
+        folder_name(objname), min(name[-12:-4] for name in names)))
+
+
 def ask_targets(names, descriptions):
     """Let the user pick from a numbered list. Return means all of them."""
     for i, name in enumerate(names):

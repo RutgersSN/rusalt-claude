@@ -1,7 +1,6 @@
 """Keep a log file of everything that the pipeline shows in the terminal.
 
-The log, rusalt_claude.log, is in the folder in which the pipeline runs, next to
-work/.  Each run is added at its end, with the date and the command.  It has the
+The log, rusalt_claude.log, is in the folder in which the pipeline runs.  Each run is added at its end, with the date and the command.  It has the
 output of the stages, of IRAF and of error messages, and the answers that were typed.
 
 Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)

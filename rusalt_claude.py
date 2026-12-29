@@ -11,7 +11,10 @@ This is the Python 3 successor of rusaltF.py, and still uses its method and much
 of its code.  IRAF is called through PyRAF.  See README.md for how to
 install and run it, and for the bugs of rusaltF.py that were fixed.
 
-Stages, in order, with the folder under work/ that each one writes:
+Each object has its own work folder, work/<object>-<night>. The finished spectra and
+the log are in the folder where the pipeline was started.
+
+Stages, in order, with the folder in the work folder that each one writes:
 
     sorting        rec/   collect the frames, all on SALT's wavelength scale
     skylines       wav/   compare the wavelengths with sky lines; correct if asked
@@ -26,10 +29,11 @@ Stages, in order, with the folder under work/ that each one writes:
     trim           trm/   cut off the edges of the chips
     speccombine           sci_com.fits: all frames combined, barycentric
     mktelluric     tel/   telluric correction (standard stars only)
-    savestandard          ../standards/: kept for other nights (standard stars only)
+    savestandard          standards/: kept for other nights (standard stars only)
     telluric              final.fits: with the telluric bands divided out
     clean                 clean.fits: residuals and spikes removed (not for standard
-                          stars). Copied to ../<object>-SALT-<night>.fits and .dat
+                          stars). Copied to <object>-SALT-<night>.fits, _err.fits
+                          and .dat, in the folder where the pipeline was started
 
 The other modules are inputs.py (finding the frames), saltwave.py (SALT's
 wavelength solutions), skywave.py (sky lines), slitlight.py (slit response),
@@ -49,7 +53,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from glob import glob
+from glob import escape, glob
 
 import numpy as np
 from astropy import units as u
@@ -92,6 +96,10 @@ allstages = ['sorting', 'skylines', 'slitnormalize', 'background', 'lax',
 # Warn if the scaling between spectra is less certain than this (0.05 is 5%)
 UNCERTAIN_SCALE = 0.05
 
+# The first line of the text file with the finished spectrum
+TEXT_HEADER = ('# wavelength_air_Ang flux_erg/cm2/s/Ang '
+               'uncertainty_erg/cm2/s/Ang\n')
+
 # Longest time to wait until ds9 shows an image (s)
 DS9_WAIT = 20.0
 
@@ -101,6 +109,9 @@ interactive = True
 # Standard stars are the brightest things in the field, so apall extracts them by
 # itself, unless this is set (by --interactive-standards)
 interactive_standards = False
+
+# The work folder of the object that is reduced, from where the pipeline was started
+workdir = 'work'
 
 # Printed again at the end, where they are not missed
 warnings = []
@@ -115,18 +126,19 @@ def warn(message):
 
 
 def in_work(stage):
-    """Decorator: run a stage in the folder work/, and come back afterwards.
+    """Decorator: run a stage in the work folder, and come back afterwards.
 
     IRAF has its own idea of the current folder, so it is told too.
     """
     @functools.wraps(stage)
     def wrapped(*args, **kwargs):
-        """The stage, in work/."""
-        iraf.cd('work')
+        """The stage, in the work folder."""
+        back = os.path.relpath('.', workdir)
+        iraf.cd(workdir)
         try:
             return stage(*args, **kwargs)
         finally:
-            iraf.cd('..')
+            iraf.cd(back)
     return wrapped
 
 
@@ -293,25 +305,68 @@ def choose_stages(dostages):
     return stages
 
 
+def find_work(objname=None):
+    """The work folder of an object that was reduced before.
+
+    objname is the object or the name of its folder, which is only needed if there
+    are more. Otherwise the user can choose. A work folder of version 1.0, without
+    folders for each object, is used as it is.
+    """
+    if glob('work/rec/sci*rec*.fits') and objname is None:
+        return 'work'
+    found = sorted({os.path.dirname(os.path.dirname(f))
+                    for f in glob('work/*/rec/sci*rec*.fits')})
+    if objname is not None:
+        wanted = inputs.folder_name(objname)
+        found = [f for f in found if wanted in (
+            os.path.basename(f), os.path.basename(f).rpartition('-')[0])]
+    if not found:
+        sys.exit('There is no reduction%s in %s. Start with the archive, folder or '
+                 'frames from SALT.' % (
+                     ' of ' + objname if objname else '', os.path.abspath('work')))
+    if len(found) > 1:
+        print('There is more than one reduction here:')
+        if not interactive:
+            sys.exit('\n'.join(['  ' + os.path.basename(f) for f in found] +
+                               ['Choose one with --object']))
+        for number, folder in enumerate(found, 1):
+            print('  %d. %s' % (number, os.path.basename(folder)))
+        answer = ''
+        while not (answer.isdigit() and 1 <= int(answer) <= len(found)):
+            try:
+                answer = runlog.ask('Which one? Type its number: ').strip()
+            except EOFError:
+                sys.exit('Nothing was chosen')
+        found = [found[int(answer) - 1]]
+    return found[0]
+
+
 def find_std_folder(stdsfolder, subfolder):
-    """Find the standard star's work/ folder, given relative to here, relative
-    to our own work/ folder (as in the old version), or its parent."""
-    for path in (stdsfolder, os.path.join(stdsfolder, 'work'),
-                 os.path.join('work', stdsfolder)):
+    """Find the standard star's work folder.
+
+    It can be given itself, by its name in our own work/, or as the folder in which
+    the standard star was reduced.
+    """
+    paths = [stdsfolder, os.path.join('work', stdsfolder),
+             os.path.join(stdsfolder, 'work')]
+    inside = glob(os.path.join(escape(stdsfolder), 'work', '*', subfolder))
+    if len(inside) == 1:
+        paths.append(os.path.dirname(inside[0]))
+    for path in paths:
         if os.path.isdir(os.path.join(path, subfolder)):
             return os.path.abspath(path)
     return os.path.abspath(stdsfolder)
 
 
 def choose_standard(stdsfolder, savedfolder):
-    """The folder of the standard star to use for the object in work/.
+    """The folder of the standard star to use for the object that is reduced.
 
     That is the one that was given, or for a standard star its own. Otherwise it is
-    the best one in savedfolder, or './' if there is none.
+    the best one in savedfolder, or our own work folder if there is none.
     """
-    frames = glob('work/rec/sci*rec*.fits')
+    frames = glob(os.path.join(escape(workdir), 'rec', 'sci*rec*.fits'))
     if stdsfolder is not None or not frames or isstdstar(frames[0]):
-        return stdsfolder or './'
+        return stdsfolder or workdir
     settings, nights = set(), []
     for f in frames:
         header = fits.getheader(f)
@@ -322,7 +377,7 @@ def choose_standard(stdsfolder, savedfolder):
     if found is None:
         print('No saved standard star in %s has the same grating and angle' %
               savedfolder)
-        return './'
+        return workdir
     print('Using the saved standard star ' + found)
     for grating, angle in sorted(missing):
         warn('%s has no curve for %s at grating angle %.2f' % (
@@ -332,15 +387,17 @@ def choose_standard(stdsfolder, savedfolder):
 
 def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname=None,
         wavesources=(), brightstar=False, xsub=False, fromoriginal=False,
-        skychoice='ask', cosmicchoice='ask'):
-    """Run the chosen stages for one object, in the current folder.
+        skychoice='ask', cosmicchoice='ask', places=()):
+    """Run the chosen stages for one object, in its work folder.
 
-    Each stage reads the output of the one before from a folder under work/ and
-    writes its own there, so stages can also be run one at a time.  The arguments
-    are the command line options; paths is the input.
+    Each stage reads the output of the one before from a folder in the work folder
+    and writes its own there, so stages can also be run one at a time.  The arguments
+    are the command line options; paths is the input, and places are the wavelengths
+    to clean.
     """
     stages = choose_stages(dostages)
     print('Stages: ' + ', '.join(stages))
+    print('Work folder: ' + workdir)
     load_modules()
     savedfolder = standards.find_folder(savedfolder)
 
@@ -363,6 +420,8 @@ def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname
             telluric(find_std_folder(stdsfolder, 'tel'))
         elif stage == 'savestandard':
             savestandard(savedfolder)
+        elif stage == 'clean':
+            clean(places)
         else:
             globals()[stage]()
     for warning in warnings:
@@ -370,7 +429,7 @@ def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname
 
 
 def run_targets(targets, args, paths):
-    """Reduce several objects, each in its own folder, standard stars first.
+    """Reduce several objects, each in its own work folder, standard stars first.
 
     Each one is a separate run of this script, and the command is printed, so
     that it can be repeated by hand.
@@ -390,8 +449,9 @@ def run_targets(targets, args, paths):
         print('\n'.join('  ' + descriptions[name] for name in names))
         picked = names
     results = {}
+    folders = {name: inputs.work_folder(name, targets[name]) for name in names}
     for name in picked:
-        folder = inputs.folder_name(name)
+        folder = folders[name]
         command = [sys.executable, os.path.realpath(__file__)]
         command += [os.path.abspath(p) for p in paths]
         command += ['--object', name, '--stages', args.stages]
@@ -403,10 +463,11 @@ def run_targets(targets, args, paths):
             if getattr(args, option):
                 command.append('--' + option.replace('_', '-'))
         for option, value in (('--cosmics', args.cosmics),
-                              ('--skylines', args.skychoice)):
+                              ('--skylines', args.skychoice),
+                              ('--clean-also', args.clean_also)):
             if value:
                 command += [option, value]
-        print('\n' + '#' * 70 + '\n# %s, in the folder %s' % (name, folder))
+        print('\n' + '#' * 70 + '\n# %s, in %s' % (name, folder))
         if args.stdfolder is not None:
             command += ['--stdfolder', os.path.abspath(args.stdfolder)]
         elif name not in stars:
@@ -439,24 +500,22 @@ def run_targets(targets, args, paths):
                 for angle in sorted(missing):
                     print('# WARNING: %s has no frame with %s at grating angle '
                           '%s' % ((star,) + angle[:2]))
-                command += ['--stdfolder',
-                            os.path.join('..', inputs.folder_name(star))]
+                command += ['--stdfolder', folders[star]]
                 if star not in picked and not os.path.isdir(
-                        os.path.join(inputs.folder_name(star), 'work', 'std')):
+                        os.path.join(folders[star], 'std')):
                     print('# WARNING: %s has not been reduced yet, so there will '
                           'be no flux calibration' % star)
         print('# ' + shlex.join(command) + '\n' + '#' * 70, flush=True)
-        os.makedirs(folder, exist_ok=True)
-        code = subprocess.run(command, cwd=folder).returncode
+        code = subprocess.run(command).returncode
         results[name] = 'done' if code == 0 else 'failed'
         product = 'sci_com.fits' if name in stars else 'final.fits'
         if code == 0 and args.stages == 'all' and not os.path.exists(
-                os.path.join(folder, 'work', product)):
+                os.path.join(folder, product)):
             results[name] = 'finished without %s, see the warnings' % product
     print('\n' + '#' * 70)
     for name, result in results.items():
-        print('# %s: %s, in %s/work' % (name, result, inputs.folder_name(name)))
-    print('# The log of each object is %s, next to its work folder' % runlog.NAME)
+        print('# %s: %s, in %s' % (name, result, folders[name]))
+    print('# The finished spectra, and the log %s, are in this folder' % runlog.NAME)
     if any(result != 'done' for result in results.values()):
         sys.exit(1)
 
@@ -674,7 +733,7 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             not interactive_standards:
         cosmicchoice = 'suggested'
 
-    os.makedirs('work/rec', exist_ok=True)
+    os.makedirs(os.path.join(workdir, 'rec'), exist_ok=True)
     arcs, written = {}, []
     for name in sorted(targets[objname]):
         files = dict(frames[name])
@@ -693,8 +752,8 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
         ny, nx = data.shape
         night = (name[-12:-4], 'Night of the observation')
         primary['NIGHT'] = night
-        outbase = 'work/rec/sci%05.2frec%s' % (
-            float(primary['GR-ANGLE']), inputs.frame_number(name))
+        outbase = '%s/rec/sci%05.2frec%s' % (
+            workdir, float(primary['GR-ANGLE']), inputs.frame_number(name))
         try:
             sol = saltwave.find_solution(primary, solutions, nx)
         except saltwave.WaveError as error:
@@ -786,11 +845,11 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             arcs[reference] = (sol, w1, dw, strips, key)
     if not written:
         sys.exit('None of the frames of %s could be used' % objname)
-    old = sorted(set(glob('work/rec/sci*rec*.fits')) - set(written))
+    old = sorted(set(glob(escape(workdir) + '/rec/sci*rec*.fits')) - set(written))
     if old:
-        warn('work/rec also has frames from an earlier run, which will be reduced '
-             'and combined too: %s. Delete the work folder first if you do not '
-             'want that.' % ', '.join(map(os.path.basename, old)))
+        warn('%s/rec also has frames from an earlier run, which will be reduced '
+             'and combined too: %s. Delete %s first if you do not want that.' % (
+                 workdir, ', '.join(map(os.path.basename, old)), workdir))
 
     # The arcs are only used to add an arc spectrum to each extraction
     for name, (sol, w1, dw, strips, key) in sorted(arcs.items()):
@@ -803,8 +862,8 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             data = hdu['SCI'].data.astype(np.float64)
         if 'wr' not in files:
             data = saltwave.rectify(data, sol)
-        write_rectified('work/rec/arc%05.2frec%s.fits' % (
-            float(primary['GR-ANGLE']), inputs.frame_number(name)),
+        write_rectified('%s/rec/arc%05.2frec%s.fits' % (
+            workdir, float(primary['GR-ANGLE']), inputs.frame_number(name)),
             data, primary, w1, dw, strips, name, key)
 
 
@@ -840,8 +899,9 @@ def skylines(choice='ask'):
     The result goes to wav/, so rec/ always has SALT's own wavelengths and this
     stage can be repeated with another choice.
     """
-    os.makedirs('work/wav', exist_ok=True)
-    for f in find_files('work/rec/*rec*.fits', 'No frames for skylines.'):
+    os.makedirs(os.path.join(workdir, 'wav'), exist_ok=True)
+    for f in find_files(escape(workdir) + '/rec/*rec*.fits',
+                        'No frames for skylines.'):
         outfile = f.replace('rec', 'wav')
         with fits.open(f) as hdu:
             if os.path.basename(f).startswith('arc'):
@@ -889,7 +949,7 @@ def skylines(choice='ask'):
                 print("  SALT's wavelengths are kept")
             skywave.write_keywords(header, correction)
             hdu.writeto(outfile, overwrite=True)
-    print('\nPlots are in work/wav/')
+    print('\nPlots are in %s/wav/' % workdir)
 
 
 @in_work
@@ -1395,12 +1455,12 @@ def savestandard(savedfolder):
     They go to a folder such as 20261109.900 in savedfolder. Does nothing for
     other objects.
     """
-    frames = sorted(glob('work/rec/sci*rec*.fits'))
+    frames = sorted(glob(escape(workdir) + '/rec/sci*rec*.fits'))
     if not frames or not isstdstar(frames[0]):
         print('This is not a standard star, so there is nothing to save')
         return
     try:
-        standards.save('work', savedfolder)
+        standards.save(workdir, savedfolder)
     except OSError as error:
         warn('The standard star could not be saved in %s: %s' % (
             savedfolder, error))
@@ -1449,7 +1509,7 @@ def telluric(stdsfolder):
         error = np.sqrt(error ** 2 + (corrected * telerr) ** 2) / telcorr
         error = np.hypot(error, corrected * left)
         write_uncertainty('final.fits', error)
-    print('Telluric correction applied. Saved work/final.fits')
+    print('Telluric correction applied. Saved %s/final.fits' % workdir)
 
 
 def align_telluric(wave, flux, telwave, telspec):
@@ -1500,47 +1560,99 @@ def line_width(step):
     return min(widths + [7 * step])
 
 
-def ask_cleaning(count):
-    """Ask for a go-ahead for count changes.
+def add_places(edits, places):
+    """Add changes at the wavelengths places (from cleaning.read_places)."""
+    for first, last in places:
+        number = edits.add(first, last)
+        if number is not None:
+            print('  %3d. %s' % (number, edits.text(number)))
+        elif last is None:
+            print('  No clear spike or dip at %.0f A. Give a range to replace, such '
+                  'as %.0f-%.0f.' % (first, first - 5, first + 5))
+        else:
+            print('  %.0f-%.0f A is not a range in this spectrum' % (first, last))
 
-    Returns the numbers of those to make, or None to stop.
+
+def ask_cleaning(edits, window=None):
+    """Let the user edit the changes, and ask for a go-ahead.
+
+    window is the connection to the plot, where they can be edited too. Returns
+    whether to make the changes.
     """
-    every = set(range(1, count + 1))
+    def update():
+        """Take over what was clicked in the plot."""
+        before = edits.state()
+        try:
+            while window is not None and window.poll():
+                edits.restore(window.recv())
+        except (EOFError, OSError):
+            pass                             # the window was closed
+        for number in range(len(before[0]) + 1, len(edits.items) + 1):
+            print('  Added in the plot:  %d. %s' % (number, edits.text(number)))
+        old = before[1] & set(range(1, len(before[0]) + 1))
+        for number in sorted(edits.left_out - old):
+            print('  Left out in the plot:  %d' % number)
+        for number in sorted(old - edits.left_out):
+            print('  Put back in the plot:  %d' % number)
+
     while True:
         try:
-            answer = runlog.ask('  Make these changes? yes, no, or the numbers to '
-                                'leave out, such as 2,5 [yes]: ')
+            answer = runlog.ask('  Make these changes? yes, no, or what to edit '
+                                '[yes]: ')
         except EOFError:
-            return None
+            return False
+        update()
         answer = answer.strip().lower() or 'yes'
         if 'yes'.startswith(answer):
-            return every
+            return True
         if 'no'.startswith(answer):
-            return None
-        numbers = re.split(r'[\s,]+', answer.strip(' ,'))
-        if all(n.isdigit() and int(n) in every for n in numbers):
-            return every - {int(n) for n in numbers}
-        print('  Type yes, no, or numbers from 1 to %d.' % count)
+            return False
+        try:
+            places = cleaning.read_places(answer)
+        except ValueError:
+            places = []
+        count = len(edits.items)
+        # Small numbers are changes, and the others wavelengths
+        numbers = [int(first) for first, last in places
+                   if last is None and first in range(1, count + 1)]
+        places = [place for place in places if place[0] >= edits.wave[0]]
+        if not numbers and not places:
+            print('  Type yes or no, numbers from the list to leave out or put back '
+                  '(2,5),\n  or wavelengths to add: 5461 for a spike or dip, '
+                  '5455-5465 for a range.')
+            continue
+        for number in sorted(set(numbers)):
+            edits.toggle(number)
+            print('  %3d. %s%s' % (number, edits.text(number), ', left out' if
+                                   number in edits.left_out else ''))
+        add_places(edits, places)
+        try:
+            if window is not None:
+                window.send(edits.state())
+        except OSError:
+            pass
 
 
 @in_work
-def clean():
+def clean(places=()):
     """Remove sky and telluric residuals and spikes (final.fits to clean.fits).
 
     The changes are listed and shown, and made after a go-ahead, or always with
-    --noninteractive. final.fits is not changed. The result is also saved next to
-    work/ under its final name, as FITS and as text with the wavelength (A), flux
-    and uncertainty. The changes are in the header and in clean.png.
+    --noninteractive. More can be added there or with places. final.fits is not
+    changed. The result is also saved under its final name in the folder where the
+    pipeline was started: as FITS, with the uncertainty in a second file, and as text
+    with the wavelength (A), flux and uncertainty. The changes are in the header and
+    in clean.png.
     """
     if not os.path.exists('final.fits'):
         print('WARNING: No final.fits to clean.')
     elif isstdstar('final.fits'):
         print('Standard stars are not cleaned')
     else:
-        clean_target()
+        clean_target(places)
 
 
-def clean_target():
+def clean_target(places):
     """The clean stage for a target, in its work folder."""
     header = fits.getheader('final.fits')
     flux = fits.getdata('final.fits').astype(float)
@@ -1549,70 +1661,91 @@ def clean_target():
     before = fits.getdata('sci_com.fits').astype(float)
     transmission = np.divide(before, flux, out=np.ones(len(flux)),
                              where=flux != 0)
-    cleaned, done = cleaning.clean(
+    width = line_width(wave[1] - wave[0])
+    edits = cleaning.Edits(wave, flux, *cleaning.clean(
         wave, flux, sky_strength(wave, header.get('BCV', 0.0)),
-        transmission, line_width(wave[1] - wave[0]))
-    changes = cleaning.changes(done)
-    lines = ['%.0f-%.0f A  %s' % (wave[pixels[0]], wave[pixels[-1]], kind)
-             for pixels, kind in changes]
-    print('Proposed changes to final.fits:' if changes else
-          'Nothing needs to be cleaned')
-    for number, line in enumerate(lines, 1):
-        print('  %3d. %s' % (number, line))
+        transmission, width), width)
+    print('Proposed changes to final.fits:' if edits.items else
+          'Nothing was found that needs to be cleaned')
+    for number in edits.numbers():
+        print('  %3d. %s' % (number, edits.text(number)))
+    if places:
+        print('Added with --clean-also:')
+        add_places(edits, places)
     nights = [saltwave.night_of(fits.getheader(f))
               for f in glob('rec/sci*rec*.fits')]
     name = '%s-SALT-%s' % (
         inputs.folder_name(header['OBJECT'].strip()),
         min(nights or [header['DATE-OBS'][:10].replace('-', '')]))
+    # Where the pipeline was started
+    top = os.path.relpath('.', workdir)
+    products = [name + end for end in ('.fits', '_err.fits', '.dat')]
+    fitsfile, errorfile, textfile = [os.path.join(top, f) for f in products]
     title = '%s, final.fits and the proposed cleaning' % header['OBJECT']
-    skywave.save_and_show(cleaning.plot, 'clean.png', title, wave, flux, cleaned,
-                          done, show=interactive and bool(changes))
-    chosen = set(range(1, len(changes) + 1))
-    if interactive and changes:
-        print('  They are numbered in the plot. Look for real narrow lines.')
-        chosen = ask_cleaning(len(changes))
+    cleaning.plot('clean.png', title, edits)
+    again = 'rusalt_claude.py --stages clean'
+    if workdir != 'work':
+        again += ' --object ' + os.path.basename(workdir)
+    if interactive:
+        print('  They are numbered in the plot. Look for real narrow lines.\n'
+              '  In the plot, click on a spike or dip to add it, or drag across a '
+              'range to replace\n  all of it. Click on a change to leave it out, and '
+              'again to put it back.\n  Or type it here: 5461 or 5455-5465 to add, '
+              'and 2 to leave out number 2.')
+        window = skywave.show_editor(cleaning.edit_plot, title, edits)
+        go_ahead = ask_cleaning(edits, window)
+        window.close()
         skywave.close_plots()
-    if chosen is None:
-        print('Nothing was changed or saved. The spectrum without cleaning is '
-              'work/final.fits.')
-        old = [f for f in ('work/clean.fits', name + '.fits', name + '.dat')
-               if os.path.exists(os.path.join('..', f))]
-        if old:
-            print('These are still from an earlier run: ' + ', '.join(old))
-        print('To be asked again: rusalt_claude.py --stages clean')
-        return
-    if len(chosen) < len(changes):
-        for number, (pixels, _) in enumerate(changes, 1):
-            if number not in chosen:
-                cleaned[pixels], done[pixels] = flux[pixels], 0
-        cleaning.plot('clean.png', header['OBJECT'], wave, flux, cleaned, done)
+        if not go_ahead:
+            print('Nothing was changed or saved. The spectrum without cleaning is '
+                  '%s/final.fits.' % workdir)
+            old = [f for f in products if os.path.exists(os.path.join(top, f))]
+            if old:
+                print('These are still from an earlier run: ' + ', '.join(old))
+            print('To be asked again: ' + again)
+            return
+        cleaning.plot('clean.png', header['OBJECT'], edits)
+    chosen = edits.numbers()
+    cleaned, done = edits.result()
     header['CLEANED'] = (int((done > 0).sum()), 'Pixels replaced by clean')
-    for number in sorted(chosen):
-        header['HISTORY'] = 'clean: ' + lines[number - 1]
+    for number in chosen:
+        header['HISTORY'] = 'clean: ' + edits.text(number)
     error = read_uncertainty('final.fits')
     if error is not None:
         # A replaced pixel was not really measured
         error = np.hypot(error, cleaned - flux)
     tofits('clean.fits', cleaned, hdr=header, overwrite=True)
+    shutil.copyfile('clean.fits', fitsfile)
     if error is not None:
         write_uncertainty('clean.fits', error)
-    shutil.copyfile('clean.fits', os.path.join('..', name + '.fits'))
-    with open(os.path.join('..', name + '.dat'), 'w') as fout:
+        shutil.copyfile(error_file('clean.fits'), errorfile)
+    else:
+        print('WARNING: final.fits has no uncertainty. Run the speccombine and '
+              'later stages again to get it.')
+        products.remove(name + '_err.fits')
+        if os.path.exists(errorfile):
+            os.remove(errorfile)             # it belongs to an earlier spectrum
+    with open(textfile, 'w') as fout:
+        fout.write(TEXT_HEADER if error is not None else
+                   TEXT_HEADER.rpartition(' ')[0] + '\n')
         if error is None:
-            print('WARNING: final.fits has no uncertainty. Run the speccombine and '
-                  'later stages again to get it.')
             for pair in zip(wave, cleaned):
                 fout.write('%.15g  %.6E\n' % pair)
         else:
             for row in zip(wave, cleaned, error):
                 fout.write('%.15g  %.6E  %.6E\n' % row)
-    print('Made %d of %d changes. Saved work/clean.fits, %s.fits and %s.dat' % (
-        len(chosen), len(changes), name, name))
+    print('Made %d of %d changes. Saved in this folder:\n  %s' % (
+        len(chosen), len(edits.items), '\n  '.join(products)))
+    added = [edits.items[n - 1][0] for n in chosen
+             if edits.items[n - 1][1] == cleaning.ADDED]
+    if added:
+        print('To add the same ones again:\n  %s --clean-also ' % again + ','.join(
+            '%.1f-%.1f' % (wave[p[0]] - 0.1, wave[p[-1]] + 0.1) for p in added))
 
 
 def main():
     """Run the pipeline with the options from the command line."""
-    global interactive, interactive_standards
+    global interactive, interactive_standards, workdir
     parser = argparse.ArgumentParser(
         description='Reduce long-slit RSS SALT data. Available stages are: %s.'
         % ', '.join(allstages))
@@ -1627,9 +1760,9 @@ def main():
         '"first-last", or "first+" for a stage and all after it.')
     parser.add_argument(
         '--object', default=None,
-        help='Reduce only this target (as in the OBJECT keyword), in the current '
-        'folder. Without it, if there are several, you can choose, and each one '
-        'gets its own folder.')
+        help='Reduce only this target (as in the OBJECT keyword). Without it, if '
+        'there are several, you can choose. To repeat stages, it can also be the '
+        'name of a folder in work/, such as SN2026ahvu-20261109.')
     parser.add_argument(
         '--wavesol', action='append', default=[], metavar='SOURCE',
         help='Where to find the wavelengths for a standard star: the .tar.bz2 '
@@ -1666,6 +1799,11 @@ def main():
         help="What the skylines stage does with the science frames' wavelengths. "
         'The default is to ask, or to keep them with --noninteractive.')
     parser.add_argument(
+        '--clean-also', default=None, metavar='PLACES',
+        help='Wavelengths (A) of more spikes and dips for the clean stage, separated '
+        'by commas, such as 5461,6340-6352. At a single wavelength the spike is '
+        'found; a range is replaced as it is. They can also be added in the plot.')
+    parser.add_argument(
         '--noninteractive', action='store_true',
         help='Let apall find and trace the brightest object by itself. This is '
         'always done for standard stars.')
@@ -1673,30 +1811,42 @@ def main():
         '--interactive-standards', action='store_true',
         help='Extract standard stars interactively too.')
     args = parser.parse_args()
+    try:
+        places = cleaning.read_places(args.clean_also or '')
+    except ValueError as error:
+        parser.error('--clean-also: %s' % error)
     runlog.start()
     interactive = not args.noninteractive
     interactive_standards = args.interactive_standards
     args.wavesol = inputs.wavelength_sources(args.wavesol)
     paths = args.input
-    if args.object is None and (paths or 'sorting' in choose_stages(args.stages)):
+    if paths or 'sorting' in choose_stages(args.stages):
         found, frames, chosen = inputs.collect(paths or ['.'])
         targets = inputs.targets_in(frames, chosen)
         if not targets:
             sys.exit('No RSS spectra (mbxgpP*_wr.fits or mbxgpP*.fits) in %s. '
                      "Give SALT's .tar.bz2 file, a folder or the frames." %
                      ', '.join(found))
-        if len(targets) > 1:
+        if args.object is not None and args.object not in targets:
+            sys.exit('No spectra of %s. Targets there: %s' % (
+                args.object, ', '.join(sorted(targets))))
+        if args.object is None and len(targets) > 1:
             # Files that were named, and folders (the archives are unpacked now)
             files = [p for p in paths if os.path.isfile(p) and
                      not inputs.ARCHIVE.search(p)]
             run_targets(targets, args, files + found)
             sys.exit()
+        args.object = args.object or list(targets)[0]
+        workdir = inputs.work_folder(args.object, targets[args.object])
+    else:
+        workdir = find_work(args.object)
     run(dostages=args.stages, stdsfolder=args.stdfolder,
         savedfolder=args.standards, paths=paths or ['.'],
         objname=args.object, wavesources=args.wavesol, brightstar=args.bright,
         xsub=args.xsub, fromoriginal=args.from_original,
         skychoice=args.skychoice or ('ask' if interactive else 'keep'),
-        cosmicchoice=args.cosmics or ('ask' if interactive else 'salt'))
+        cosmicchoice=args.cosmics or ('ask' if interactive else 'salt'),
+        places=places)
     print('Thanks for using this pipeline!')
 
 

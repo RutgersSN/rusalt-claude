@@ -13,8 +13,13 @@ In the last two, only strong residuals are replaced, by a smooth curve through t
 reliable pixels around them.  A real narrow line at such a wavelength is removed too,
 so the changed ranges are listed and plotted.
 
+The user can leave out changes, and add others at wavelengths that are typed or
+clicked in the plot (Edits and edit_plot).
+
 Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
 """
+
+import re
 
 import numpy as np
 from scipy.linalg import solveh_banded
@@ -39,9 +44,15 @@ TELLURIC_ERROR = 0.3     # and of the telluric absorption that was divided out
 WATER = ((8212.0, 8245.0, 0.1),)
 SCALE = 65.0             # the smooth curve follows features wider than this (A)
 
+# A spike or dip that the user points at
+NEAR = 1.5               # is at most this many line widths away,
+WIDEST = 2.5             # ends within this many line widths from its peak,
+CLEAR = 3.0              # and is at least this many times the noise
+
 # What was replaced, with the colour in the plot
 KINDS = {1: ('spike', '#c62828'), 2: ('sky line', '#f47230'),
-         3: ('telluric', '#257de0')}
+         3: ('telluric', '#257de0'), 4: ('added', '#8e3bbf')}
+ADDED = 4
 
 
 def line_strength(sky, target):
@@ -197,44 +208,301 @@ def changes(done):
             for part in np.split(np.arange(len(done)), edges) if done[part[0]]]
 
 
-def plot(filename, title, wave, flux, cleaned, done):
-    """Plot the spectrum before and after, for save_and_show.
+def read_places(text):
+    """Turn "5461, 6340-6352" into [(5461, None), (6340, 6352)].
 
-    The numbers are those of the list that changes returns.
+    Raises ValueError if it cannot be read.
     """
-    import matplotlib
-    if filename:
-        matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
+    places = []
+    text = re.sub(r'\s*-\s*', '-', text.strip(' ,'))
+    for word in re.split(r'[\s,]+', text) if text else []:
+        match = re.fullmatch(r'(\d+\.?\d*)(?:-(\d+\.?\d*))?', word)
+        if match is None:
+            raise ValueError('"%s" is not a wavelength or a range' % word)
+        first, last = float(match.group(1)), match.group(2)
+        if last is not None:
+            first, last = sorted((first, float(last)))
+        places.append((first, last))
+    return places
 
-    ink, grey = '#191919', '#666666'
-    figure, panels = plt.subplots(
-        4, 1, figsize=(13, 13 if filename else 9), layout='constrained')
-    edges = np.linspace(wave[0], wave[-1], len(panels) + 1)
-    edges[-1] += 1
-    for axis, first, last in zip(panels, edges, edges[1:]):
-        part = (wave >= first) & (wave < last)
-        for kind, (name, colour) in KINDS.items():
-            changed = binary_dilation(done == kind)
-            axis.plot(wave[part], np.where(changed, flux, np.nan)[part],
-                      color=colour, lw=1.2, label=name + ' (before)')
-        axis.plot(wave[part], cleaned[part], color=ink, lw=0.9, label='cleaned')
-        low, high = np.min(cleaned[part]), np.max(cleaned[part])
-        bottom, top = low - 0.15 * (high - low), high + 0.25 * (high - low)
-        for number, (pixels, _) in enumerate(changes(done), 1):
-            middle = wave[pixels].mean()
-            if first <= middle < last:
-                height = max(flux[pixels].max(), cleaned[pixels].max())
-                axis.annotate(str(number), (middle, min(
-                    height, top - 0.12 * (top - bottom))), (0, 4),
-                    textcoords='offset points', ha='center', color=grey,
-                    fontsize=9)
-        axis.set_ylim(bottom, top)
-        axis.set_xlim(first, last)
-        axis.spines[['top', 'right']].set_visible(False)
-        axis.tick_params(colors=grey)
-    panels[0].set_title(title, loc='left', color=ink)
-    panels[0].legend(frameon=False, ncols=4, loc='upper right')
-    panels[-1].set_xlabel('wavelength (A, in air)')
-    figure.supylabel('flux')
-    finish_plot(figure, filename)
+
+def find_feature(wave, flux, place, width):
+    """The pixels of the spike or dip closest to the wavelength place, or None.
+
+    width is the FWHM of a line (A).
+    """
+    width = max(width / (wave[1] - wave[0]), 1.0)
+    here = np.argmin(np.abs(wave - place))
+    first = max(here - int(8 * width), 0)
+    around = np.arange(first, min(here + int(8 * width) + 1, len(flux)))
+    x = (around - here) / (8 * width)
+    # The spectrum without the feature: a curve that ignores what is far from it
+    good = np.ones(len(x), dtype=bool)
+    for _ in range(10):
+        curve = np.polyval(np.polyfit(x[good], flux[around][good], 3), x)
+        away = flux[around] - curve
+        noise = 1.4826 * np.median(np.abs(away[good]))
+        good = np.abs(away) <= max(2.5 * noise, 1e-9 * np.abs(curve).max())
+        if good.sum() < len(x) / 2:
+            good = np.abs(away) <= np.median(np.abs(away))
+    near = np.abs(around - here) <= max(NEAR * width, 2)
+    peak = np.argmax(np.where(near, np.abs(away), -1))
+    if np.abs(away[peak]) <= CLEAR * noise:
+        return None
+    # It ends where the spectrum is back at the curve
+    inside = away * np.sign(away[peak]) > max(noise, 0.05 * abs(away[peak]))
+    low = high = peak
+    while low > 0 and inside[low - 1] and peak - low < WIDEST * width:
+        low -= 1
+    while high < len(x) - 1 and inside[high + 1] and high - peak < WIDEST * width:
+        high += 1
+    return around[max(low - 1, 0):high + 2]
+
+
+def bridge(flux, pixels, avoid):
+    """A smooth curve for these pixels, from the ones on both sides.
+
+    avoid says which pixels cannot be trusted.
+    """
+    size = min(max(len(pixels), 12), 30)
+    first, last = pixels[0], pixels[-1]
+    usable = ~avoid
+    usable[pixels] = False
+    left = np.where(usable[:first])[0][-size:]
+    right = last + 1 + np.where(usable[last + 1:])[0][:size]
+    sides = np.concatenate([left, right])
+    if len(sides) == 0:
+        return flux[pixels]
+    # At the end of the spectrum there is one side only
+    order = min(2 if min(len(left), len(right)) >= 3 else 1, len(sides) - 1)
+    middle, scale = (first + last) / 2, len(pixels) / 2 + size
+    fit = np.polyfit((sides - middle) / scale, flux[sides], order)
+    curve = np.polyval(fit, (pixels - middle) / scale)
+    # Meet the closest pixels on both sides, so there are no steps
+    ends = [(np.mean(side), np.median(
+        flux[side] - np.polyval(fit, (side - middle) / scale)))
+        for side in (left[-5:], right[:5]) if len(side)]
+    return curve + np.interp(pixels, *np.transpose(ends))
+
+
+class Edits:
+    """The proposed changes to a spectrum, and what the user makes of them.
+
+    Each change keeps its number, also if others are added or left out.
+    """
+
+    def __init__(self, wave, flux, cleaned, done, width):
+        """cleaned and done are what clean returned, for lines of this width (A)."""
+        self.wave, self.flux, self.width = wave, flux, width
+        self.proposed = cleaned
+        self.items = [(pixels, done[pixels[0]]) for pixels, _ in changes(done)]
+        self.left_out = set()
+
+    def state(self):
+        """What the user can change, to copy it to another process."""
+        return list(self.items), set(self.left_out)
+
+    def restore(self, state):
+        """Take over a state."""
+        self.items, self.left_out = list(state[0]), set(state[1])
+
+    def numbers(self):
+        """The numbers of the changes that will be made."""
+        return [n for n in range(1, len(self.items) + 1) if n not in self.left_out]
+
+    def text(self, number):
+        """Describe a change."""
+        pixels, kind = self.items[number - 1]
+        return '%.0f-%.0f A  %s' % (self.wave[pixels[0]], self.wave[pixels[-1]],
+                                    KINDS[kind][0])
+
+    def result(self):
+        """The spectrum with the changes, and what was done to each pixel."""
+        cleaned, done = self.flux.copy(), np.zeros(len(self.flux), dtype=int)
+        chosen = [self.items[n - 1] for n in self.numbers()]
+        for pixels, kind in chosen:
+            if kind != ADDED:
+                cleaned[pixels], done[pixels] = self.proposed[pixels], kind
+        added = [pixels for pixels, kind in chosen if kind == ADDED]
+        for pixels in added:
+            done[pixels] = ADDED
+        for pixels in added:
+            cleaned[pixels] = bridge(cleaned, pixels, done == ADDED)
+        return cleaned, done
+
+    def toggle(self, number):
+        """Leave out a change, or put it back."""
+        self.left_out ^= {number}
+
+    def at(self, place, margin):
+        """The number of the change that is closest to this wavelength, or None if
+        there is none within margin (A). Of two that overlap, it is the last."""
+        found = [(max(self.wave[pixels[0]] - place, place - self.wave[pixels[-1]],
+                      0), -number)
+                 for number, (pixels, _) in enumerate(self.items, 1)]
+        distance, number = min(found, default=(np.inf, 0))
+        return -number if distance <= margin else None
+
+    def add(self, first, last=None):
+        """Add the range first-last, or the spike or dip near first.
+
+        Returns the number of the change, or None if there is nothing there.
+        """
+        if last is None:
+            # What is changed already is not found again
+            cleaned = self.result()[0]
+            if not self.wave[0] <= first <= self.wave[-1]:
+                return None
+            pixels = find_feature(self.wave, cleaned, first, self.width)
+        else:
+            pixels = np.where((self.wave >= first) & (self.wave <= last))[0]
+        if pixels is None or len(pixels) == 0 or len(pixels) > len(self.wave) / 2:
+            return None
+        self.items.append((pixels, ADDED))
+        return len(self.items)
+
+
+INK, GREY = '#191919', '#666666'
+
+
+class Panels:
+    """The plot of the spectrum before and after, in four panels."""
+
+    def __init__(self, title, edits, height):
+        """Make the panels. The numbers are those of the changes."""
+        import matplotlib.pyplot as plt
+        self.edits, self.drawn = edits, []
+        self.figure, self.axes = plt.subplots(
+            4, 1, figsize=(13, height), layout='constrained')
+        wave, (cleaned, _) = edits.wave, edits.result()
+        borders = np.linspace(wave[0], wave[-1], len(self.axes) + 1)
+        borders[-1] += 1
+        for axis, first, last in zip(self.axes, borders, borders[1:]):
+            part = cleaned[(wave >= first) & (wave < last)]
+            low, high = np.min(part), np.max(part)
+            axis.set_ylim(low - 0.15 * (high - low), high + 0.25 * (high - low))
+            axis.set_xlim(first, last)
+            axis.spines[['top', 'right']].set_visible(False)
+            axis.tick_params(colors=GREY)
+            for name, colour in KINDS.values():
+                axis.plot([], [], color=colour, lw=1.2, label=name + ' (before)')
+            axis.plot([], [], color=INK, lw=0.9, label='cleaned')
+        self.axes[0].set_title(title, loc='left', color=INK)
+        self.axes[0].legend(frameon=False, ncols=5, loc='upper right')
+        self.axes[-1].set_xlabel('wavelength (A, in air)')
+        self.figure.supylabel('flux')
+        self.draw()
+
+    def draw(self):
+        """Draw the spectrum with the changes as they are now."""
+        while self.drawn:
+            self.drawn.pop().remove()
+        wave, flux = self.edits.wave, self.edits.flux
+        cleaned, done = self.edits.result()
+        for axis in self.axes:
+            for kind, (_, colour) in KINDS.items():
+                changed = binary_dilation(done == kind)
+                self.drawn += axis.plot(
+                    wave, np.where(changed, flux, np.nan), color=colour, lw=1.2,
+                    scalex=False, scaley=False)
+            self.drawn += axis.plot(wave, cleaned, color=INK, lw=0.9,
+                                    scalex=False, scaley=False)
+            (first, last), (bottom, top) = axis.get_xlim(), axis.get_ylim()
+            for number, (pixels, _) in enumerate(self.edits.items, 1):
+                middle = wave[pixels].mean()
+                if first <= middle < last:
+                    out = number in self.edits.left_out
+                    height = max(flux[pixels].max(), cleaned[pixels].max())
+                    self.drawn.append(axis.annotate(
+                        '(%d)' % number if out else str(number),
+                        (middle, np.clip(height, bottom,
+                                         top - 0.12 * (top - bottom))), (0, 4),
+                        textcoords='offset points', ha='center', fontsize=9,
+                        color='#b0b0b0' if out else GREY))
+
+
+def plot(filename, title, edits):
+    """Save the plot of the spectrum before and after."""
+    import matplotlib
+    matplotlib.use('Agg')
+    finish_plot(Panels(title, edits, 13).figure, filename)
+
+
+def edit_plot(connection, title, edits):
+    """Show the plot in a window, in which the user can edit the changes.
+
+    A click on a change leaves it out, or puts it back.  A click elsewhere adds the
+    spike or dip that is there, and a drag adds a range.  Clicks for the zoom and pan
+    tools of the window are not used.  Every new state is sent through connection,
+    from which the states of the other process are read too.
+    """
+    import matplotlib.pyplot as plt
+    panels = Panels(title, edits, 9)
+    canvas, start, band = panels.figure.canvas, [], []
+
+    def pressed(event):
+        """The start of a click or a drag."""
+        toolbar = canvas.toolbar
+        if event.button == 1 and event.inaxes is not None and not (
+                toolbar is not None and toolbar.mode):
+            start[:] = [event.inaxes, event.xdata, event.x]
+
+    def dragged(event):
+        """Show the range so far."""
+        if start and event.inaxes is start[0]:
+            while band:
+                band.pop().remove()
+            band.append(start[0].axvspan(start[1], event.xdata, alpha=0.2,
+                                         color=KINDS[ADDED][1], lw=0))
+            canvas.draw_idle()
+
+    def released(event):
+        """The end of a click or a drag."""
+        while band:
+            band.pop().remove()
+        if not start or event.button != 1:
+            return
+        axis, first, x = start
+        start.clear()
+        if abs(event.x - x) > 4:
+            last = event.xdata if event.inaxes is axis else \
+                axis.transData.inverted().transform((event.x, event.y))[0]
+            # Not beyond the panel
+            first, last = np.clip(sorted((first, last)), *axis.get_xlim())
+            found = edits.add(first, last)
+        else:
+            # A change can be narrow, so a click a few pixels from it counts too
+            low, high = axis.get_xlim()
+            found = edits.at(first, 6 * (high - low) / axis.bbox.width)
+            if found is not None:
+                edits.toggle(found)
+            else:
+                found = edits.add(first)
+        if found is None:
+            axis.set_title('No clear spike or dip at %.0f A. Drag across it to '
+                           'replace a range.' % first, loc='right', color=GREY,
+                           fontsize=9)
+        else:
+            for each in panels.axes:
+                each.set_title('', loc='right')
+            connection.send(edits.state())
+        panels.draw()
+        canvas.draw_idle()
+
+    def update():
+        """Take over what was typed in the terminal."""
+        try:
+            while connection.poll():
+                edits.restore(connection.recv())
+                panels.draw()
+                canvas.draw_idle()
+        except (EOFError, OSError):
+            timer.stop()
+
+    canvas.mpl_connect('button_press_event', pressed)
+    canvas.mpl_connect('motion_notify_event', dragged)
+    canvas.mpl_connect('button_release_event', released)
+    timer = canvas.new_timer(interval=200)
+    timer.add_callback(update)
+    timer.start()
+    plt.show()

@@ -92,18 +92,34 @@ rusalt_claude.py 2026-1-MLT-004.20261109.tar.bz2
 
 This copies the needed files from the archive's `product` folder to
 `2026-1-MLT-004.20261109/product`, lists the objects and asks which ones to
-reduce. Each gets its own folder, standard stars first:
+reduce, standard stars first. The finished spectra go to the folder you started in:
 
 ```
+SN2026ahvu-SALT-20261109.fits        the finished spectrum: flux
+SN2026ahvu-SALT-20261109_err.fits    its uncertainty (1 sigma)
+SN2026ahvu-SALT-20261109.dat         both as text, with a header line: wavelength
+                                     (in air, A), flux, uncertainty (erg/cm2/s/A)
+rusalt_claude.log                    everything that was shown in the terminal
+work/LTT7987-20261109/               intermediate files of the standard star
+work/SN2026ahvu-20261109/            and of the target
 2026-1-MLT-004.20261109/product/     SALT's files
-LTT7987/work/                        the standard star
-SN2026ahvu/work/                     the target
 ```
+
+Every object and night has its own folder in `work/`, so you can reduce several nights
+in the same place. This README calls it the work folder.
 
 Each target uses the standard star with the most grating settings in common, from
 the same night or a saved one from another night (see the next section).
-The command for each object is printed. To repeat a step, run it in the object's
-folder: `cd SN2026ahvu`, then `rusalt_claude.py --stages extract+ --stdfolder ../LTT7987`.
+The command for each object is printed. To repeat a step, start in the same folder and
+name the object:
+
+```
+rusalt_claude.py --object SN2026ahvu --stages extract+ --stdfolder LTT7987-20261109
+```
+
+Without `--object` you can choose, if there is more than one. If the object has several
+nights, give the name of its folder in `work/`, such as `--object SN2026ahvu-20261109`.
+`--stdfolder` is only needed if you do not want the saved standard star.
 
 ### Other ways to start
 
@@ -114,8 +130,7 @@ folder: `cd SN2026ahvu`, then `rusalt_claude.py --stages extract+ --stdfolder ..
 | `mbxgpP*_wr.fits` files | Uses only these frames, with SALT's wavelengths and cosmic ray cleaning |
 | `mbxgpP*.fits` files | Uses only these original frames, without SALT's cosmic ray cleaning |
 
-- If there is only one object, or you name it with `--object`, the results go to
-  `work` in the current folder.
+- `--object` reduces only that object, without asking.
 - **`_wr` frames work alone.** Without SALT's `.json` files the chip gaps are found
   from the frame itself, and a few more columns next to them are masked.
 - **Original frames need `wavelength_solutions_*.json`** from the `product` folder
@@ -125,19 +140,18 @@ folder: `cd SN2026ahvu`, then `rusalt_claude.py --stages extract+ --stdfolder ..
   hold the gain corrections, chip gaps and bad pixels.
 - An arc is not needed. If it is there, its spectrum is added to the extraction.
 
-The finished spectrum is next to `work/`, as `SN2026ahvu-SALT-20261109.fits` and
-as `.dat`, a text file with the wavelength (A), flux and uncertainty (1 sigma, see
-[Uncertainty](#uncertainty)). In `work/`, `sci_com.fits`
+The [uncertainty](#uncertainty) is in a FITS file of its own, with the same pixels as the
+spectrum, because IRAF does not open a file with an extension by its name alone. Standard
+stars have no finished spectrum; their curves are saved for other nights (see below). In
+the work folder, `sci_com.fits`
 is the combined spectrum, `final.fits` also has the telluric correction, and
 `clean.fits` is that with residuals and spikes removed (see below). Stages can be given as before: `--stages
 extract`, `--stages extract,split1d`, `--stages lax-extract` or `--stages
 fluxcal+`.
 
 Everything shown in the terminal, with your answers, is also saved in
-`rusalt_claude.log`, next to `work/`. Later runs in the same folder are added at its
-end, each with the date and the command. If you reduce several objects at once, each has
-its own log, and the one in the folder where you started lists the objects and the
-commands. Keys pressed in the plot window are not in the log.
+`rusalt_claude.log`. Later runs in the same folder are added at its
+end, each with the date and the command. Keys pressed in the plot window are not in the log.
 
 The first questions of `apall` are in the terminal. Once its window is open, they are
 at the bottom of the window. Type `yes` or `no` and press Return; Return alone takes
@@ -147,8 +161,8 @@ ignores a key, click in it and press the key again.
 Standard stars run without questions, because they are the brightest thing in the
 field. An object counts as a standard if its name matches a table in
 `data/standards/spectroscopic`. If the automatic extraction of one looks wrong,
-repeat it by hand: in its folder, run
-`rusalt_claude.py --stages extract+ --interactive-standards`.
+repeat it by hand:
+`rusalt_claude.py --object LTT7987 --stages extract+ --interactive-standards`.
 
 `--noninteractive` lets `apall` extract the brightest object by itself, and reduces
 all objects without asking.
@@ -159,10 +173,12 @@ all objects without asking.
 | `--from-original` | Use the `mbxgpP*.fits` frames and SALT's wavelength solution, but not SALT's cosmic ray cleaning |
 | `--bright` | Gentler cosmic ray cleaning, for bright targets |
 | `--wavesol SOURCE` | Archive, product folder or `_wr.fits` frame with the wavelengths for a standard star |
+| `--object NAME` | Reduce only this object |
 | `--stdfolder FOLDER` | Use this standard star |
 | `--standards FOLDER` | Where standard stars are saved for other nights |
 | `--cosmics CHOICE` | `ask`, `salt` or `suggested`, for frames in which SALT's cleaning cut into the target |
 | `--skylines CHOICE` | `ask`, `keep`, `suggested`, `shift`, `linear` or `quadratic`, for all science frames |
+| `--clean-also PLACES` | More wavelengths to clean, such as `5461,6340-6352` (see [Cleaning](#cleaning-the-final-spectrum)) |
 | `--xsub` | Extract from the sky-subtracted image |
 
 ## Standard stars from other nights
@@ -186,7 +202,8 @@ standards/20261109.900/tel/          telluric correction
   is saved as `20261109.900_2`, and the highest number is used. Delete the ones
   you do not want.
 - **Editing by hand:** change `telcor.dat` in the `standards` folder, or change it in
-  the star's `work/tel` and run `rusalt_claude.py --stages savestandard`.
+  `tel` in the star's work folder and run
+  `rusalt_claude.py --object LTT7987 --stages savestandard`.
 
 To reduce a standard star from a night without science data at the same setting,
 say where the wavelengths are, with the archive, product folder or one `_wr.fits`
@@ -215,13 +232,29 @@ The `clean` stage replaces three kinds of defects and leaves `final.fits` as it 
 Residuals are replaced if they are more than 5 times the noise and 5% of the flux.
 A smooth curve through the pixels around them takes their place.
 
-The changes are listed, and shown in a window over `final.fits`. Answer `yes` to
-make them, `no` to stop, or give the numbers of the ones to leave out. After `no`
-nothing is saved, so there is no `clean.fits` or finished spectrum, and
-`final.fits` is your result. `--stages clean` asks again. With `--noninteractive`
-all changes are made.
+The changes are listed, and shown in a window over `final.fits`. You can edit them, in
+the window or in the terminal:
 
-**Look for real lines**, also in `work/clean.png`, which has the same plot. A real narrow line on top of
+| | In the window | In the terminal |
+| --- | --- | --- |
+| Add a spike or dip | click on it | its wavelength: `5461` |
+| Replace a range | drag across it | `5455-5465` |
+| Leave out a change, or put it back | click on it | its number: `2` |
+
+At a wavelength or a click, the strongest spike or dip within about 10 A is used, and where
+it ends is found too. If nothing there is more than 3 times the noise, that is said, and you
+can give a range. To click precisely, zoom in with the magnifying glass of the window, and
+switch it off again before you click. Several can be typed at once, such as
+`2, 5461, 6340-6352`. A smooth curve through the pixels on both sides replaces what you
+added, and it is purple in the plot.
+
+Then answer `yes` to make the changes, or `no` to stop. After `no`
+nothing is saved, so there is no finished spectrum, and `final.fits` is your result.
+`--stages clean` asks again, starting from `final.fits` and the automatic changes. To add
+the same places as before, use the command that is printed at the end. That also works
+with `--noninteractive`, where all changes are made.
+
+**Look for real lines**, also in `clean.png` in the work folder, which has the same plot. A real narrow line on top of
 a bright sky line or a telluric band is removed too, and so is one that is much
 sharper than the slit allows, which needs very good seeing. The changes are also
 recorded as `HISTORY` in the header. Fringes in the red are not removed. Standard stars are
@@ -237,7 +270,7 @@ gives exactly the flux that was removed. You are only asked what to do if:
 - that is more than 3 times as often as in same-sized apertures on the sky, where
   only real cosmic rays are removed.
 
-It then lists the wavelengths, shows a plot (also saved in `work/rec`) and offers
+It then lists the wavelengths, shows a plot (also saved in `rec/`) and offers
 to use the original for that frame only. Our `lax` stage cleans it instead, with
 the gentle `--bright` settings. The limits are at the top of `cosmics.py`.
 
@@ -269,8 +302,8 @@ choice can also be given with `--skylines`; with `--noninteractive` the default 
   used for the suggestion or the correction. With fewer than 6 pieces this cannot be
   judged.
 - **To change your mind**, run `--stages skylines+`. SALT's wavelengths stay in
-  `work/rec`; the frames that are used further on, and the plots, are in
-  `work/wav`. Apertures from an earlier extraction are not deleted.
+  `rec/` in the work folder; the frames that are used further on, and the plots, are in
+  `wav/`. Apertures from an earlier extraction are not deleted.
 - **In the blue there are few sky lines.** At a grating angle of 13.25 only
   5200-6300 A can be measured, out of 3500-6594 A. Beyond the last measured piece
   the correction keeps its end value, which is a guess. The plot shows those
@@ -348,7 +381,7 @@ middle of the slit, so a target there does not change (SN2026ahvu: 0.1%).
   from the middle, 6% at 300 and 10% at 400.
 - **No correction is made** if a frame has no strong sky lines (from 5577 A to the red)
   or they overlap, as in the wide slit of a standard star. This is printed, and saved
-  as `SLITRESP` in the headers in `work/nrm`. So put the standard in the middle.
+  as `SLITRESP` in the headers in `nrm/`. So put the standard in the middle.
 - Set `APPLY_SLIT_RESPONSE` in `rusalt_claude.py` to `False` to turn it off.
 
 rusaltF.py computed PySALT's slit response but never used it. That one follows the
@@ -387,8 +420,9 @@ The limits are at the top of `scaling.py`.
 
 ## Uncertainty
 
-The third column of the `.dat` file is the uncertainty of the flux (1 sigma). In `work/`
-it is in `sci_com_err.fits`, `final_err.fits` and `clean_err.fits`. It has these parts:
+The uncertainty of the flux (1 sigma, in the same units) is in the `_err.fits` file, and in
+the third column of the `.dat` file. In the work folder it is in `sci_com_err.fits`,
+`final_err.fits` and `clean_err.fits`. It has these parts:
 
 - **Noise** of the light and the detector, from `apall`.
 - **Disagreement between exposures** beyond the noise, measured where they overlap and
@@ -453,6 +487,16 @@ by Steve Crawford, et al. The `rusalt` pipeline was heavily modified and updated
 Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with 
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
+
+### Version 1.1 (2026 December 29)
+
+- **All finished files are in the folder where you start**, without a folder for each
+  object. The intermediate files are in `work/<object>-<night>`. Results of version 1.0
+  can still be used: start in the folder that has `work/`.
+- **The uncertainty** is also saved as `<object>-SALT-<night>_err.fits`.
+- **The `.dat` file has a header line**, starting with `#`, that names the columns.
+- **You can add spikes, dips and ranges** to the `clean` stage, by clicking in the plot, by
+  typing wavelengths, or with `--clean-also`.
 
 ### Version 1.0 (2026 December 29)
 
