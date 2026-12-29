@@ -454,6 +454,29 @@ Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
 
+### Version 1.0 (2026 December 29)
+
+The first public version, by Saurabh W. Jha and Claude. The main changes from `rusaltF.py`:
+
+- **Python 3**, on Macs with Apple Silicon and on Linux. PySALT is no longer needed, and
+  one command installs everything else, including IRAF.
+- **Starts from what SALT delivers now**: the `.tar.bz2` archive, the wavelength-calibrated
+  `_wr` frames, or the original frames. Arcs are no longer fitted by hand, and standard
+  stars get their wavelengths from SALT's solution for the same setting.
+- **New checks** of SALT's cosmic ray cleaning, and of the wavelengths with sky lines.
+- **Standard stars** are recognized, extracted without questions and saved for other nights.
+- **New slit response**, measured from sky lines, and a new way to
+  [match the spectra](#matching-the-spectra-before-they-are-combined) that also works for
+  faint targets.
+- **An [uncertainty](#uncertainty)** for the final spectrum, and a `clean` stage that removes
+  residuals and spikes once you approve them.
+- **[Bugs](#bugs-of-rusaltfpy-that-are-fixed) of `rusaltF.py` are fixed.** See also the
+  [other differences](#differences-from-rusaltfpy).
+
+It was developed and checked in detail on one night with the PG0900 grating (SN2026ahvu and
+the standard star LTT7987, 2026 November 9). Other gratings have had little or no testing,
+and SALT's flat-fielded frames are not fully supported yet.
+
 ## License
 
 MIT, see `LICENSE`. The bundled programs and data from others keep their own licenses,
