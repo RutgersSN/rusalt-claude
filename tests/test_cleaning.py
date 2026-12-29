@@ -1,7 +1,10 @@
 """The clean stage, with made-up spectra. Needs no IRAF."""
 import multiprocessing
 import os
+import socket
 import sys
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -9,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import cleaning
 import rusalt_claude
+import skywave
 
 WAVE = np.arange(4000.0, 9000.0)
 WIDTH = 6.5
@@ -115,9 +119,31 @@ def test_changes_from_the_plot_are_used(monkeypatch):
     plot.send(other.state())
     answers = ['6000-6010', '']
     monkeypatch.setattr('builtins.input', lambda _: answers.pop(0))
-    assert rusalt_claude.ask_cleaning(edits, ours)
+    window = skywave.Listener(ours)
+    time.sleep(0.2)
+    assert rusalt_claude.ask_cleaning(edits, window)
     assert edits.numbers() == [2, 3, 4, 5]
     assert len(plot.recv()[0]) == 5
+
+
+def test_the_plot_never_waits_for_an_answer():
+    """On a Mac, a connection that is not read is full after 8 kB."""
+    ours, plot = multiprocessing.Pipe()
+    with socket.socket(fileno=os.dup(plot.fileno())) as end:
+        end.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+    window = skywave.Listener(ours)
+    _, _, edits = spiky()
+
+    def click():
+        for _ in range(500):
+            edits.toggle(1)
+            plot.send(edits.state())
+    thread = threading.Thread(target=click, daemon=True)
+    thread.start()
+    thread.join(5)
+    assert not thread.is_alive()
+    time.sleep(0.2)
+    assert len(window.received) == 500
 
 
 def test_changes_that_are_left_out_restore_the_spectrum():
@@ -154,6 +180,17 @@ def test_ranges():
     cleaned, done = edits.result()
     assert done.sum() == cleaning.ADDED * (11 + 31 + 10)
     assert np.abs(cleaned / smooth - 1).max() < 0.05
+
+
+def test_zoom():
+    whole, home = (4000, 9000), (4000, 5250)
+    first, last = cleaning.zoomed(home, 4500, 2, whole, home)
+    assert last - first == 625
+    assert (4500 - first) / (last - first) == pytest.approx(500 / 1250)
+    assert cleaning.zoomed((4400, 4500), 4450, 0.01, whole, home) == home
+    first, last = cleaning.zoomed((4400, 4440), 4420, 5, whole, home)
+    assert last - first == cleaning.CLOSEST
+    assert cleaning.zoomed((4000, 4100), 4100, 0.5, whole, home)[0] == 4000
 
 
 def test_finding_the_change_at_a_click():

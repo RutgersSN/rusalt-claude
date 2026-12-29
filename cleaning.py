@@ -299,12 +299,15 @@ class Edits:
         self.left_out = set()
 
     def state(self):
-        """What the user can change, to copy it to another process."""
-        return list(self.items), set(self.left_out)
+        """What the user can change, as a short list to send to another process."""
+        return ([(int(pixels[0]), int(pixels[-1]), int(kind))
+                 for pixels, kind in self.items], sorted(self.left_out))
 
     def restore(self, state):
         """Take over a state."""
-        self.items, self.left_out = list(state[0]), set(state[1])
+        self.items = [(np.arange(first, last + 1), kind)
+                      for first, last, kind in state[0]]
+        self.left_out = set(state[1])
 
     def numbers(self):
         """The numbers of the changes that will be made."""
@@ -428,17 +431,84 @@ def plot(filename, title, edits):
     finish_plot(Panels(title, edits, 13).figure, filename)
 
 
+HINT = ('Drag across a spike or dip to replace it. Click on one to find its ends by '
+        'itself, or on a change to leave it out.\n'
+        'Zoom: scroll, or + and -.  Move: arrow keys.  Whole spectrum: r.')
+CLOSEST = 30.0           # zoom in to this range at most (A)
+
+
+def zoomed(limits, centre, factor, whole, home):
+    """New limits of a panel that is zoomed by factor around the wavelength centre.
+
+    whole are the limits of the spectrum.  Zooming out ends at home, the limits
+    that the panel had at first.
+    """
+    first, last = limits
+    size = max((last - first) / factor, CLOSEST)
+    if size >= home[1] - home[0]:
+        return home
+    first = centre - (centre - first) * size / (last - first)
+    first = np.clip(first, whole[0], whole[1] - size)
+    return first, first + size
+
+
 def edit_plot(connection, title, edits):
     """Show the plot in a window, in which the user can edit the changes.
 
-    A click on a change leaves it out, or puts it back.  A click elsewhere adds the
-    spike or dip that is there, and a drag adds a range.  Clicks for the zoom and pan
-    tools of the window are not used.  Every new state is sent through connection,
-    from which the states of the other process are read too.
+    A drag adds a range, and a click the spike or dip that is there.  A click on a
+    change leaves it out, or puts it back.  Clicks for the zoom and pan tools of the
+    window are not used.  The wavelength is shown at the cursor.  Every new state is
+    sent through connection, from which the states of the other process are read too.
     """
     import matplotlib.pyplot as plt
+    for name in plt.rcParams:
+        if name.startswith('keymap.') and name != 'keymap.quit':
+            plt.rcParams[name] = []          # these keys have another use here
     panels = Panels(title, edits, 9)
-    canvas, start, band = panels.figure.canvas, [], []
+    panels.axes[-1].set_xlabel('wavelength (A, in air)\n' + HINT)
+    canvas, start, shown = panels.figure.canvas, [], {}
+    home = {axis: (axis.get_xlim(), axis.get_ylim()) for axis in panels.axes}
+    whole = edits.wave[0], edits.wave[-1]
+    # Placing the panels takes most of the time of drawing, and is only needed once
+    canvas.draw()
+    panels.figure.set_layout_engine('none')
+    # What follows the cursor is drawn over a copy of the plot, which is quick
+    lines = {axis: axis.axvline(home[axis][0][0], color=GREY, lw=0.7, animated=True)
+             for axis in panels.axes}
+    bands = {axis: axis.axvspan(*home[axis][0], alpha=0.2, color=KINDS[ADDED][1],
+                                lw=0, animated=True) for axis in panels.axes}
+    labels = {axis: axis.text(0, 0.03, '', transform=axis.get_xaxis_transform(),
+                              color=INK, fontsize=12, animated=True, bbox={
+                                  'facecolor': 'white', 'edgecolor': 'none',
+                                  'alpha': 0.8, 'pad': 2}) for axis in panels.axes}
+
+    def drawn(_):
+        """The plot was drawn: keep a copy."""
+        shown['plot'] = canvas.copy_from_bbox(panels.figure.bbox)
+
+    def follow(event):
+        """Show the wavelength at the cursor, and the range of a drag."""
+        if 'plot' not in shown:
+            return
+        canvas.restore_region(shown['plot'])
+        axis = event.inaxes
+        if axis in lines and not (start and axis is not start[0]):
+            text = '%.1f A' % event.xdata
+            if start and abs(event.x - start[2]) > 4:
+                first, last = sorted((start[1], event.xdata))
+                bands[axis].set_x(first)
+                bands[axis].set_width(last - first)
+                axis.draw_artist(bands[axis])
+                text = '%.1f-%.1f A' % (first, last)
+            lines[axis].set_xdata([event.xdata] * 2)
+            axis.draw_artist(lines[axis])
+            left, right = axis.get_xlim()
+            on_left = event.xdata > (left + right) / 2
+            labels[axis].set_text(' %s ' % text)
+            labels[axis].set_x(event.xdata)
+            labels[axis].set_ha('right' if on_left else 'left')
+            axis.draw_artist(labels[axis])
+        canvas.blit(panels.figure.bbox)
 
     def pressed(event):
         """The start of a click or a drag."""
@@ -447,19 +517,8 @@ def edit_plot(connection, title, edits):
                 toolbar is not None and toolbar.mode):
             start[:] = [event.inaxes, event.xdata, event.x]
 
-    def dragged(event):
-        """Show the range so far."""
-        if start and event.inaxes is start[0]:
-            while band:
-                band.pop().remove()
-            band.append(start[0].axvspan(start[1], event.xdata, alpha=0.2,
-                                         color=KINDS[ADDED][1], lw=0))
-            canvas.draw_idle()
-
     def released(event):
         """The end of a click or a drag."""
-        while band:
-            band.pop().remove()
         if not start or event.button != 1:
             return
         axis, first, x = start
@@ -478,16 +537,53 @@ def edit_plot(connection, title, edits):
                 edits.toggle(found)
             else:
                 found = edits.add(first)
+        for each in panels.axes:
+            each.set_title('', loc='right')
         if found is None:
             axis.set_title('No clear spike or dip at %.0f A. Drag across it to '
                            'replace a range.' % first, loc='right', color=GREY,
                            fontsize=9)
         else:
-            for each in panels.axes:
-                each.set_title('', loc='right')
             connection.send(edits.state())
         panels.draw()
         canvas.draw_idle()
+
+    def show(axis, limits):
+        """Show another part of the spectrum in a panel."""
+        axis.set_xlim(limits)
+        if tuple(limits) == home[axis][0]:
+            axis.set_ylim(home[axis][1])
+        else:
+            part = (edits.wave >= limits[0]) & (edits.wave <= limits[1])
+            flux = np.concatenate([edits.flux[part], edits.result()[0][part]])
+            low, high = flux.min(), flux.max()
+            margin = 0.15 * (high - low) or 0.1 * abs(high) or 1.0
+            axis.set_ylim(low - margin, high + 1.5 * margin)
+        panels.draw()
+        canvas.draw_idle()
+
+    def scrolled(event):
+        """Zoom around the cursor."""
+        if event.inaxes is not None and not start:
+            factor = 1.2 ** np.clip(event.step, -3, 3)
+            show(event.inaxes, zoomed(event.inaxes.get_xlim(), event.xdata, factor,
+                                      whole, home[event.inaxes][0]))
+
+    def typed(event):
+        """Zoom or move with the keyboard, in the panel with the cursor."""
+        axis, key = event.inaxes, event.key
+        if key == 'r':
+            for each in panels.axes:
+                show(each, home[each][0])
+        elif axis is not None and key in ('+', '=', '-'):
+            show(axis, zoomed(axis.get_xlim(), event.xdata,
+                              1 / 1.5 if key == '-' else 1.5, whole, home[axis][0]))
+        elif axis is not None and key in ('left', 'right'):
+            first, last = axis.get_xlim()
+            size = last - first
+            first = np.clip(first + (0.25 if key == 'right' else -0.25) * size,
+                            whole[0], whole[1] - size)
+            show(axis, (first, first + size))
 
     def update():
         """Take over what was typed in the terminal."""
@@ -499,10 +595,13 @@ def edit_plot(connection, title, edits):
         except (EOFError, OSError):
             timer.stop()
 
-    canvas.mpl_connect('button_press_event', pressed)
-    canvas.mpl_connect('motion_notify_event', dragged)
-    canvas.mpl_connect('button_release_event', released)
+    for name, function in (
+            ('draw_event', drawn), ('button_press_event', pressed),
+            ('motion_notify_event', follow), ('button_release_event', released),
+            ('scroll_event', scrolled), ('key_press_event', typed)):
+        canvas.mpl_connect(name, function)
     timer = canvas.new_timer(interval=200)
     timer.add_callback(update)
     timer.start()
+    canvas.draw_idle()
     plt.show()

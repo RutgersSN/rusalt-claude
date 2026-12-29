@@ -237,16 +237,19 @@ the window or in the terminal:
 
 | | In the window | In the terminal |
 | --- | --- | --- |
-| Add a spike or dip | click on it | its wavelength: `5461` |
-| Replace a range | drag across it | `5455-5465` |
+| Replace a spike, dip or any range | drag across it | `5455-5465` |
+| The same, but let the ends be found | click on it | its wavelength: `5461` |
 | Leave out a change, or put it back | click on it | its number: `2` |
 
-At a wavelength or a click, the strongest spike or dip within about 10 A is used, and where
-it ends is found too. If nothing there is more than 3 times the noise, that is said, and you
-can give a range. To click precisely, zoom in with the magnifying glass of the window, and
-switch it off again before you click. Several can be typed at once, such as
-`2, 5461, 6340-6352`. A smooth curve through the pixels on both sides replaces what you
-added, and it is purple in the plot.
+To find small ones in the window, **scroll to zoom in** around the cursor (or type `+` and
+`-`). The arrow keys left and right move along the spectrum, and `r` shows all of it again.
+The wavelength is shown at the cursor, and the range while you drag. The tools at the edge
+of the window work too, but switch them off again before you drag or click.
+
+At a wavelength or a click, the strongest spike or dip within about 10 A is used. If nothing
+there is more than 3 times the noise, that is said, and you can drag instead. In the terminal,
+several can be typed at once, such as `2, 5461, 6340-6352`. A smooth curve through the pixels
+on both sides replaces what you added, and it is purple in the plot.
 
 Then answer `yes` to make the changes, or `no` to stop. After `no`
 nothing is saved, so there is no finished spectrum, and `final.fits` is your result.
@@ -496,8 +499,8 @@ basis of `rusalt_claude`.
 - **The uncertainty** is also saved as `<object>-SALT-<night>_err.fits`.
 - **The `.dat` file has a header line**, starting with `#`, that names the columns. All
   columns have 4 digits after the decimal point.
-- **You can add spikes, dips and ranges** to the `clean` stage, by clicking in the plot, by
-  typing wavelengths, or with `--clean-also`.
+- **You can add spikes, dips and ranges** to the `clean` stage, by dragging or clicking in the
+  plot, by typing wavelengths, or with `--clean-also`.
 
 ### Version 1.0 (2026 December 29)
 

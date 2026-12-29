@@ -1582,14 +1582,11 @@ def ask_cleaning(edits, window=None):
     def update():
         """Take over what was clicked in the plot."""
         before = edits.state()
-        try:
-            while window is not None and window.poll():
-                edits.restore(window.recv())
-        except (EOFError, OSError):
-            pass                             # the window was closed
+        while window is not None and window.poll():
+            edits.restore(window.recv())
         for number in range(len(before[0]) + 1, len(edits.items) + 1):
             print('  Added in the plot:  %d. %s' % (number, edits.text(number)))
-        old = before[1] & set(range(1, len(before[0]) + 1))
+        old = set(before[1])
         for number in sorted(edits.left_out - old):
             print('  Left out in the plot:  %d' % number)
         for number in sorted(old - edits.left_out):
@@ -1688,13 +1685,13 @@ def clean_target(places):
         again += ' --object ' + os.path.basename(workdir)
     if interactive:
         print('  They are numbered in the plot. Look for real narrow lines.\n'
-              '  In the plot, click on a spike or dip to add it, or drag across a '
-              'range to replace\n  all of it. Click on a change to leave it out, and '
-              'again to put it back.\n  Or type it here: 5461 or 5455-5465 to add, '
-              'and 2 to leave out number 2.')
+              '  In the plot, drag across a spike or dip to replace it, or click on '
+              'one to find its\n  ends by itself. Click on a change to leave it out, '
+              'and again to put it back.\n  Scroll to zoom in.\n'
+              '  Or type it here: 5455-5465 or 5461 to add, and 2 to leave out '
+              'number 2.')
         window = skywave.show_editor(cleaning.edit_plot, title, edits)
         go_ahead = ask_cleaning(edits, window)
-        window.close()
         skywave.close_plots()
         if not go_ahead:
             print('Nothing was changed or saved. The spectrum without cleaning is '

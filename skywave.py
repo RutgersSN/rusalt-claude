@@ -9,9 +9,11 @@ An offset is the measured wavelength minus the true one.
 Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
 """
 
+import collections
 import itertools
 import multiprocessing
 import os
+import threading
 
 import numpy as np
 from astropy.io import fits
@@ -301,10 +303,43 @@ def save_and_show(function, filename, *args, show=False):
         _windows.append(process)
 
 
+class Listener:
+    """Our end of a connection, which is always read.
+
+    The other end would have to wait if what it sends is not read, and its window
+    would freeze.  On a Mac that happens after a few kB.  So a thread reads it, also
+    while the user is asked something in the terminal.
+    """
+
+    def __init__(self, connection):
+        self.connection, self.received = connection, collections.deque()
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def _listen(self):
+        """Keep what arrives, until the window is closed."""
+        try:
+            while True:
+                self.received.append(self.connection.recv())
+        except (EOFError, OSError):
+            pass
+
+    def poll(self):
+        """Has something arrived?"""
+        return bool(self.received)
+
+    def recv(self):
+        """The oldest that was not taken yet."""
+        return self.received.popleft()
+
+    def send(self, message):
+        """Send something to the window."""
+        self.connection.send(message)
+
+
 def show_editor(function, *args):
     """Open function(connection, *args) in a window, like save_and_show.
 
-    Returns the other end of the connection.
+    Returns a Listener for what the function sends.
     """
     context = multiprocessing.get_context('spawn')
     connection, other = context.Pipe()
@@ -312,7 +347,7 @@ def show_editor(function, *args):
     process.start()
     other.close()
     _windows.append(process)
-    return connection
+    return Listener(connection)
 
 
 def close_plots():
