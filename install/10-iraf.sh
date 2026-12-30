@@ -108,8 +108,8 @@ if [ "$(uname)" = Linux ]; then
 fi
 echo "Building IRAF $version. This takes 5 to 10 minutes"
 log=${TMPDIR:-/tmp}/rusalt_iraf_build.log
-if ! { make && make install DESTDIR="$work/stage" prefix="$CONDA_PREFIX"; } > "$log" 2>&1
-then
+build() { make && make install DESTDIR="$work/stage" prefix="$CONDA_PREFIX"; }
+if ! with_progress "$log" build; then
     tail -20 "$log"
     echo "Building IRAF failed. The whole output is in $log"
     exit 1

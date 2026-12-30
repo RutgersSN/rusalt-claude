@@ -14,6 +14,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 share="$CONDA_PREFIX/share/superfit"
 commit=13d7997ea3d96e5a654433625a2358cee6955466
+source "$here/progress"
 
 if [ -x "$CONDA_PREFIX/bin/superfit" ] && [ -d "$share/NGSF/bank" ]; then
     echo "Superfit is already installed in $CONDA_PREFIX"
@@ -22,7 +23,8 @@ fi
 
 build=$(mktemp -d "${TMPDIR:-/tmp}/superfit.XXXXXX")
 trap 'rm -rf "$build"' EXIT
-curl -fL --retry 3 -sS -o "$build/superfit.tar.gz" \
+echo "Downloading Superfit"
+with_progress "$build/superfit.tar.gz" curl -fL --retry 3 -sS -o "$build/superfit.tar.gz" \
     "https://codeload.github.com/dahowell/WebSuperfit/tar.gz/$commit"
 tar xzf "$build/superfit.tar.gz" -C "$build"
 src="$build/WebSuperfit-$commit"

@@ -32,7 +32,7 @@ mkdir bin
 # It needs a library of NOAO (the same change as in Debian and Homebrew)
 sed -i.orig 's/^\([[:space:]]*!mkpkg\) nrelink/\1 -p noao nrelink/' mkpkg
 echo "Building RVSAO $version"
-mkpkg -p rvsao update > build.log 2>&1 || true
+with_progress build.log mkpkg -p rvsao update || true
 if [ ! -x bin/x_rvsao.e ]; then
     tail -20 build.log
     exit 1

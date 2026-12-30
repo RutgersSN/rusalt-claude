@@ -48,8 +48,11 @@ sed -i.orig '/\/usr\/X11/d' obm/Makefile obm/ObmW/Makefile xgterm/Makefile
 export CFLAGS="-O2 -std=gnu11 -w $include"
 options=(CC=cc "TCL_INCLUDE_DIR=$CONDA_PREFIX/include" TCL_LIB=-ltcl8.6)
 echo "Building xgterm $version"
-if ! { make "${options[@]}" obm/libobm.a && ar r obm/libobm.a obm/layout/*.o &&
-       make -C xgterm "${options[@]}"; } > build.log 2>&1; then
+build() {
+    make "${options[@]}" obm/libobm.a && ar r obm/libobm.a obm/layout/*.o &&
+        make -C xgterm "${options[@]}"
+}
+if ! with_progress build.log build; then
     grep -i 'error' build.log | head -20
     tail -5 build.log
     exit 1

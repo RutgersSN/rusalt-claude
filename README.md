@@ -49,7 +49,8 @@ conda activate rusalt_claude
 
 This installs everything in a conda environment. It needs no IRAF or ds9 on the
 computer, and leaves any that are there alone. The source version takes 10 to 20
-minutes, the binary version less. The command can be repeated safely, and only adds what
+minutes, the binary version less. Every 15 seconds, a line shows that a long part is still
+running. The command can be repeated safely, and only adds what
 is missing. Keep the folder afterwards, because the pipeline runs from it.
 
 `install.sh` finds the pre-built programs of the binary version by itself, in
@@ -969,6 +970,7 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   finished reductions. `install.sh` adds the command to the environment.
 - **`install.sh` only uses conda-forge.** With a new Miniconda or Anaconda, it no longer asks to
   accept the terms of Anaconda's own channel, or stops there.
+- **`install.sh` shows that it is still running** while it builds or downloads something.
 - **The rms of the wavelengths, in A, is on their plots**: for SALT's solution and ours, and for
   each correction with the sky lines.
 - **The mouse pointer is no longer pulled out of the plot window** of `apall`. This happened

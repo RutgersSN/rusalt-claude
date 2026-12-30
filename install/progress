@@ -1,0 +1,38 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
+# Used by the scripts here: with_progress FILE COMMAND [ARGUMENT ...]
+# Runs a command that says little itself. Every 15 seconds, a line shows that it is still
+# running. If FILE ends in .log, all output of the command goes there, and the line shows the
+# last of it. Otherwise it shows the size of FILE, for a download. FILE can be empty.
+PROGRESS_SECONDS=${PROGRESS_SECONDS:-15}
+
+_progress() {
+    local file=$1 start=$SECONDS time detail size
+    # It also ends when the script does
+    while sleep "$PROGRESS_SECONDS" > /dev/null 2>&1 && kill -0 $$ 2> /dev/null; do
+        time=$((SECONDS - start))
+        detail=
+        case $file in
+        *.log)
+            detail=$(tail -n 5 "$file" 2> /dev/null | tr -cd '[:print:]\n' |
+                     sed -e 's/^ *//' -e '/^$/d' | tail -n 1 | cut -c 1-60) ;;
+        ?*)
+            size=$(wc -c 2> /dev/null < "$file" | tr -d ' ')
+            if [ -n "$size" ]; then detail="$((size / 1000000)) MB"; fi ;;
+        esac
+        printf '  still running, %d:%02d%s\n' $((time / 60)) $((time % 60)) \
+            "${detail:+: $detail}"
+    done
+}
+
+with_progress() {
+    local file=$1 pid status=0
+    shift
+    _progress "$file" 2> /dev/null &
+    pid=$!
+    case $file in
+    *.log) "$@" > "$file" 2>&1 || status=$? ;;
+    *) "$@" || status=$? ;;
+    esac
+    { kill $pid && wait $pid; } 2> /dev/null || true
+    return $status
+}

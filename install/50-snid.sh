@@ -14,6 +14,7 @@ set -euo pipefail
 : "${CONDA_PREFIX:?activate the conda environment first}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 share="$CONDA_PREFIX/share/snid"
+source "$here/progress"
 
 if [ -x "$CONDA_PREFIX/bin/snid" ] && [ -s "$share/templates/templist" ]; then
     echo "SNID is already installed in $CONDA_PREFIX"
@@ -44,12 +45,14 @@ lib="$CONDA_PREFIX/lib"
 origin='$$ORIGIN'                 # the folder of the program ($$ is for make)
 if [ "$(uname)" = Darwin ]; then origin=@loader_path; fi
 conda=${CONDA_EXE:-${MAMBA_EXE:-conda}}
-"$conda" create -y -q -p "$build/fortran" -c conda-forge --override-channels gfortran make
+echo "Getting a Fortran compiler, only to build SNID"
+with_progress "" "$conda" create -y -q -p "$build/fortran" -c conda-forge --override-channels gfortran make
 if [ "$(uname)" = Darwin ]; then
     SDKROOT=$(xcrun --show-sdk-path)
     export SDKROOT
 fi
-"$conda" run -p "$build/fortran" make -C "$src" snid logwave plotlnw \
+echo "Building SNID"
+with_progress "" "$conda" run -p "$build/fortran" make -C "$src" snid logwave plotlnw \
     FC="gfortran" \
     FFLAGS="-O -fno-automatic -fallow-argument-mismatch -Wl,-rpath,'$origin/../lib'" \
     XLIBS="-L$lib -lX11" \
