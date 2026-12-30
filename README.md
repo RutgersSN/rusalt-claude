@@ -872,7 +872,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   could be measured. Before, it was `keep` if the offsets were below about 0.6 A, and sometimes
   `quadratic`. If you accept it, the wavelengths of such frames change, by up to
   0.8 A in our test data. `--noninteractive` now also uses the
-  suggestion. Before, it always kept the wavelengths; `--skylines keep` still does.
+  suggestion, which moves the wavelengths of these data by up to 1.3 A. Before, it always kept
+  them; `--skylines keep` still does.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 
