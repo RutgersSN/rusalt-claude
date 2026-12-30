@@ -83,6 +83,8 @@ a Mac may ask whether it can accept incoming connections. It waits for your answ
 
 ## Run
 
+New here? The [tutorial](TUTORIAL.md) goes through three nights step by step.
+
 Make a folder for each night, named by its date. Activate the environment, and start the
 pipeline in that folder with the archive SALT sends:
 
