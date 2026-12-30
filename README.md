@@ -16,10 +16,10 @@ There are two versions, with the same pipeline. Choose one:
 | Works on | Linux, and Macs with Intel or Apple Silicon | Macs with Apple Silicon only (M1 or later) |
 | IRAF, xgterm, RVSAO, SNID | built on your computer | already built |
 | C compiler | needed | not needed |
-| Download | [rusalt_claude-1.2-source.zip][source] | [rusalt_claude-1.2-binary-apple-silicon.zip][binary] |
+| Download | [rusalt_claude-1.3-source.zip][source] | [rusalt_claude-1.3-binary-apple-silicon.zip][binary] |
 
-[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.2/rusalt_claude-1.2-source.zip
-[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.2/rusalt_claude-1.2-binary-apple-silicon.zip
+[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.3/rusalt_claude-1.3-source.zip
+[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.3/rusalt_claude-1.3-binary-apple-silicon.zip
 
 `git clone https://github.com/RutgersSN/rusalt-claude` gives the source version too.
 
@@ -600,7 +600,7 @@ Archives that version 1.1 unpacked for `--wavesol` do not have them: delete thei
 
 During a night, SALT's quick reduction gives frames such as `mbxgpP202612210067.fits`
 without wavelengths. Put them in the folder of the night together with their arcs, and start
-the pipeline as usual ([example](TUTORIAL.md#4-a-quicklook-right-after-the-night)). No option is
+the pipeline as usual ([example](TUTORIAL.md#4-a-quicklook-during-the-night)). No option is
 needed: if SALT has no solution for the night, `sorting` works it out from the arc with the same
 setting, or the closest one if there are more. It asks nothing:
 
@@ -821,10 +821,16 @@ Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
 
-### Next version
+### Version 1.3 (2026 December 30)
+
+By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
 
 - **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
-  finished reductions. Run `bash install.sh` again to get the command.
+  finished reductions. `install.sh` adds the command to the environment.
+- **The [tutorial](TUTORIAL.md)** says that a quicklook is for
+  [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
+
+The reductions themselves are the same as in version 1.2.
 
 ### Version 1.2 (2026 December 30)
 
