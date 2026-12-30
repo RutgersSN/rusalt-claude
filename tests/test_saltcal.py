@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Flux calibration at the ends of the sensitivity curve. Needs no IRAF."""
 import os
 import sys

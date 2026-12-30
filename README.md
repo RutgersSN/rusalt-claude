@@ -750,6 +750,9 @@ By Saurabh W. Jha and Claude Opus 5.6. The main changes from version 1.1:
   questions, with plots to check them. (The old `--fastred` is not needed.)
 - **Bright targets** are recognized by the `lax` stage, which then uses the limits of `--bright`.
 - **The bad pixels** of frames binned 2x4 are known without SALT's `mRSSBpm2x4.fits`.
+- **The false drop in flux at the blue end is fixed.** Versions 1.0 and 1.1, and
+  `rusaltF.py`, made the flux at 3500-3540 A up to 21% too low. Standard stars that were
+  saved by them can still be used: with them, the flux there is right to about 4%.
 - **A [tutorial](TUTORIAL.md)** with four example nights.
 
 ### Version 1.1 (2026 December 29)
