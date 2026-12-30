@@ -85,8 +85,11 @@ if [ -z "$known" ]; then
 fi
 install -m644 xgterm/xgterm.man "$CONDA_PREFIX/share/man/man1/xgterm.1"
 install -m755 xgterm/xgterm "$CONDA_PREFIX/libexec/xgterm"
+# Without TERM_PROGRAM, the shell in the window does not take it for iTerm2, whose shell
+# integration otherwise rings the bell of xgterm at each command
 cat > "$CONDA_PREFIX/bin/xgterm" <<END
 #!/bin/sh
+unset TERM_PROGRAM
 export TERMINFO="$share/terminfo"
 exec "$CONDA_PREFIX/libexec/xgterm" "\$@"
 END
