@@ -10,13 +10,15 @@ In the frame they can be recognized.  The light of a point source has the same p
 along the slit at neighboring wavelengths, but only a few rows are spoiled.  The other
 rows then tell how much light there should be.  A real line can also change a few rows
 only, for example a line of the host galaxy next to a supernova, but it is never sharper
-than the resolution of the spectrograph.  So only sharper changes are repaired.
+than the resolution of the spectrograph.  So only changes are repaired that have a
+sharper edge than a line can have, or a shape that no sum of lines can have.
 
 Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import numpy as np
 from scipy.ndimage import binary_dilation, label, median_filter
+from scipy.optimize import nnls
 
 HALF_HEIGHT = 48         # rows on each side of the trace that are fitted, without binning
 CORE = 24                # only pixels this close to the trace are restored
@@ -30,6 +32,9 @@ SKY_ERROR = 0.01         # and of the sky
 SHARPNESS = 0.31         # largest step between two pixels in a real line, as a fraction
 #                          of its depth, for a FWHM of 0.7 times 1.5 arcsec (4.9 pixels)
 SHARPER = 3.0            # times the noise that a step must be larger than that
+LINE = 4.5               # FWHM of the narrowest real line, in pixels
+SHAPE_ERROR = 0.05       # assumed error of the shape of a feature, as a fraction of it
+MISFIT = 2.0             # how badly real lines must fit it (standard deviations)
 LONGEST = 15             # columns; cosmic rays do not spoil more
 
 
@@ -60,6 +65,22 @@ def _sharpness(change, noise):
     step = abs(np.diff(change, axis=1))
     error = np.hypot(noise[:, 1:], noise[:, :-1])
     return ((step - SHARPNESS * depth) / error).max()
+
+
+def _misfit(change, noise):
+    """How badly the best combination of real lines fits the change in each row.
+
+    It is the sum of any lines, at any place, that are not narrower than LINE, and are
+    all up or all down in a row. Returns the excess of chi square, in standard deviations.
+    """
+    columns = np.arange(change.shape[1])
+    centers = np.arange(-LINE, len(columns) + LINE, 0.5)
+    lines = np.exp(-4 * np.log(2) * ((columns[:, None] - centers) / LINE) ** 2)
+    total = 0
+    for row, error in zip(change, np.hypot(noise, SHAPE_ERROR * abs(change).max())):
+        total += min(nnls(lines / error[:, None], sign * row / error)[1]
+                     for sign in (1, -1)) ** 2
+    return (total - change.size) / np.sqrt(2 * change.size)
 
 
 def _repair_window(data, good, middle, core, largest):
@@ -129,7 +150,8 @@ def _repair_window(data, good, middle, core, largest):
         change_of = np.vstack([change, change.sum(axis=0)])
         noise_of = np.sqrt(np.vstack([random, random.sum(axis=0)])
                            + (error * np.vstack([shape, shape.sum(axis=0)])) ** 2)
-        if _sharpness(change_of, noise_of) < SHARPER:
+        if (_sharpness(change_of, noise_of) < SHARPER
+                and _misfit(change_of[:-1], noise_of[:-1]) < MISFIT):
             continue
         spoiled = binary_dilation(abs(change) > 3 * noise) & (abs(change) > noise)
         new[np.ix_(rows, around)] = np.where(spoiled, model[rows],

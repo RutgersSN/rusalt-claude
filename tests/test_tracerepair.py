@@ -58,6 +58,18 @@ def test_a_badly_replaced_cosmic_ray_is_restored():
     assert np.array_equal(new[:, 309:], data[:, 309:])
 
 
+@pytest.mark.parametrize('step', [0.0, 0.25, 0.5, 0.75])
+def test_resampling_does_not_hide_it(step):
+    truth, data = frame()
+    hit = np.s_[ROW - 2:ROW + 1, 300:306]
+    data[hit] = 600 + 0.02 * data[hit]
+    # as the correction with sky lines does
+    data[:, 1:] = (1 - step) * data[:, 1:] + step * data[:, :-1]
+    new, places = repair(data)
+    assert len(places) == 1
+    assert (light(new) / light(truth))[298:309] == pytest.approx(1, abs=0.06)
+
+
 def test_a_remaining_cosmic_ray_is_removed():
     truth, data = frame()
     data[ROW - 3, 500:502] += 1500

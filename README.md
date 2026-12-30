@@ -623,8 +623,8 @@ should be. The spoiled pixels get that value. It also removes what is left of a
 cosmic ray on the trace. The terminal and the log list the wavelengths.
 
 Lines of the target or its host galaxy are kept, even if they are only in some of the rows:
-a place is only changed if it is sharper than a line can be. Of the narrow lines that we added
-to our test frames, 0.6% were changed. The limits are at the top of `tracerepair.py`.
+a place is only changed if it is sharper than a line, or lines close together, can be. Of the narrow lines that we added
+to our test frames, less than 1% were changed. The limits are at the top of `tracerepair.py`.
 
 ## Bad pixels
 
