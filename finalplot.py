@@ -149,7 +149,7 @@ def signal_to_noise(flux, error):
 def span(first, last, form):
     """Two numbers as text, or one if they look the same."""
     first, last = form % first, form % last
-    return first if first == last else first + '\N{EN DASH}' + last
+    return first if first == last else first + ' \N{EM DASH} ' + last
 
 
 def quality_rows(quality, wave, wide):

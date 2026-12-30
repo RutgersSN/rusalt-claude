@@ -330,7 +330,7 @@ def test_resolution_in_the_summary():
         return dict(row for column in finalplot.summary(
             dict(COMBINED, **more), [], WAVE, FLUX, ERROR, quality) for row in column)
     narrow, wide = found(), found(MASKID='PL0400N002')
-    assert narrow['Resolution'] == '6.0–7.0 \N{ANGSTROM SIGN} FWHM (sky lines)'
+    assert narrow['Resolution'] == '6.0 — 7.0 \N{ANGSTROM SIGN} FWHM (sky lines)'
     assert narrow['Resolving power'] == \
         '500 (3500 \N{ANGSTROM SIGN}) — 1600 (9400 \N{ANGSTROM SIGN})'
     assert narrow['Signal/noise'] == '134 per resolution element'
