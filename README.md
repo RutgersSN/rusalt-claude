@@ -256,6 +256,7 @@ use the trace of the alignment star. This takes two runs for a frame:
    a clear peak. Set the width with `z`, or with `l` and `u` at its lower and upper edges, and check
    the lines for the sky at the bottom. Then press `q`, and answer **`no`** to `Trace apertures?`.
    The trace of the star is kept, at the row of the target.
+
 ## Stages
 
 Each stage writes to its own folder in the [work folder](#run) and leaves the earlier ones as
