@@ -351,7 +351,7 @@ This replaces the finished spectrum, so copy it first if you want to compare. We
 a flux about 9% lower than LTT7987 did, and nearly the same shape, within about 4% at most
 wavelengths. This is a good way to see how far you can trust the calibration.
 
-## 4. A quicklook right after the night
+## 4. A quicklook during the night
 
 The archive comes after SALT has processed the night. Before that, there is a quick
 reduction with only original frames, such as `mbxgpP202612210067.fits`, without wavelengths.
