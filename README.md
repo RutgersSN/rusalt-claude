@@ -340,6 +340,20 @@ These are in the folder where you started. The name has the object and the night
 | `SN2026ahvu-SALT-20261109.png`, `.pdf` | A [plot](#the-plot-of-the-finished-spectrum) of the spectrum and its uncertainty, with a summary of the observation |
 | `rusalt_claude.log` | Everything shown in the terminal, with your answers. Later runs in the same folder are added at its end, each with the date and the command. Keys pressed in the plot window are not in it |
 
+The `.dat` file starts like this:
+
+```
+# SN2026ahvu   SALT/RSS   UT 2026-11-09
+# reduced 2026-12-30 23:27 UTC by user@computer with rusalt_claude 1.3
+#
+# wavelength_air_Ang flux_erg/cm2/s/Ang uncertainty_erg/cm2/s/Ang
+3496.9542  4.8469E-14  1.3330E-15
+```
+
+`np.loadtxt` skips these lines. To also read the names of the columns, use
+`np.genfromtxt(file, names=True, skip_header=3)`, or in astropy
+`ascii.read(file, format='commented_header', header_start=-1)`.
+
 Wavelengths are in Angstroms, in air, and corrected for the barycentric velocity. In the FITS
 files the wavelength of pixel `i`, counted from 1, is `CRVAL1 + (i - 1) * CDELT1`.
 
@@ -433,6 +447,9 @@ instrument, and these:
 | `CLEANED` | Number of pixels that `clean` replaced |
 | `HISTORY` | One line for each change by `clean`, with its wavelengths and kind |
 | `ERRORS` | Only in `_err.fits`: this file is the uncertainty, not the flux |
+| `REDUCED` | When the reduction was finished (UTC) |
+| `REDUCER` | Who reduced it: the user name and the computer, as `user@computer` |
+| `PIPELINE` | The pipeline and its version, such as `rusalt_claude 1.3` |
 
 These describe one frame. In a combined spectrum they are from the exposure with the smallest
 grating angle only, so look in `x1d/` for the others:

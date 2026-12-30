@@ -197,7 +197,8 @@ rusalt_claude.log                    everything shown in the terminal
 work/                                intermediate files, one folder for each object
 ```
 
-The plot also has a summary of the observation. The README says
+The plot also has a summary of the observation, and says when and by whom it was reduced, and with
+which version of the pipeline. The README says
 [what each number means](README.md#the-plot-of-the-finished-spectrum).
 
 ![The plot of the finished spectrum](tutorial/spectrum.png)
