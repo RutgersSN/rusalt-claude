@@ -484,7 +484,7 @@ flat-fielded cannot be compared.
 
 The `sorting` stage interpolates over bad pixels, along the row. SALT's mask is the night's own
 `mRSSBpm*.fits`, or the copy of it in `data/bpm`. Some more are listed in
-`data/bpm/bad_pixels_missed_by_SALT_2x4.txt`. They are always added:
+`data/bpm/bad_pixels_additional_2x4.txt`. They are always added:
 
 - **Beside the dead column** near the middle of chip 1 (460 and parts of 459 and 462, counted
   from 0). SALT masks the dead column, but its neighbours are 3 to 16% too bright.
