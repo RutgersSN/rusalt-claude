@@ -11,11 +11,12 @@ import re
 import shutil
 import sys
 import tarfile
-from glob import glob
+from glob import escape, glob
 
 from astropy.io import fits
 
 import runlog
+import saltwave
 
 ARCHIVE = re.compile(r'\.(tar(\.(bz2|gz|xz))?|tbz2?|tgz)$')
 FRAME = re.compile(r'(mbxg?pP\d{12})(_\w+)?\.fits$')
@@ -181,11 +182,46 @@ def folder_name(objname):
     return re.sub(r'[^\w.+-]+', '_', objname)
 
 
+def reductions(top='.'):
+    """The objects that were reduced before, as {folder in work/: (object, night)}.
+
+    Both are read from the frames. If there are several nights in a folder, the first
+    one counts.
+    """
+    found = {}
+    for path in sorted(glob(os.path.join(escape(top), 'work', '*', 'rec',
+                                         'sci*rec*.fits'))):
+        folder = os.path.normpath(os.path.dirname(os.path.dirname(path)))
+        header = fits.getheader(path)
+        objname, night = folder_name(header['OBJECT'].strip()), \
+            saltwave.night_of(header)
+        if folder in found:
+            night = min(night, found[folder][1])
+        found[folder] = objname, night
+    return found
+
+
 def work_folder(objname, names):
-    """The folder for the intermediate files of an object, such as
-    work/SN2026ahvu-20261109. names are its frames; the first night counts."""
-    return os.path.join('work', '%s-%s' % (
-        folder_name(objname), min(name[-12:-4] for name in names)))
+    """The folder for the intermediate files of an object, such as work/SN2026ahvu.
+
+    names are its frames; the first night counts. Another night of the same object
+    gets a folder with its date, such as work/SN2026ahvu-20261112, so that nights are
+    never mixed. A folder with a date that is already there (version 1.1 always
+    added it) is used again.
+    """
+    name, night = folder_name(objname), min(name[-12:-4] for name in names)
+    plain = os.path.join('work', name)
+    dated = '%s-%s' % (plain, night)
+    earlier = reductions()
+    if dated in earlier:
+        return dated
+    if earlier.get(plain) == (name, night):
+        return plain
+    # The name without a date is free if no other night has used it, also in part
+    othernight = any(re.fullmatch(re.escape(plain) + r'-\d{8}', folder)
+                     for folder in earlier)
+    used = any(files for _, _, files in os.walk(plain))
+    return dated if othernight or used else plain
 
 
 def ask_targets(names, descriptions):

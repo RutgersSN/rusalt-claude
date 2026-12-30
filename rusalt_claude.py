@@ -11,8 +11,9 @@ This is the Python 3 successor of rusaltF.py, and still uses its method and much
 of its code.  IRAF is called through PyRAF.  See README.md for how to
 install and run it, and for the bugs of rusaltF.py that were fixed.
 
-Each object has its own work folder, work/<object>-<night>. The finished spectra and
-the log are in the folder where the pipeline was started.
+Start in a folder for the night. Each object has its own work folder, work/<object>,
+or work/<object>-<night> for a second night in the same place. The finished spectra
+and the log are in the folder where the pipeline was started.
 
 Stages, in order, with the folder in the work folder that each one writes:
 
@@ -305,32 +306,48 @@ def choose_stages(dostages):
     return stages
 
 
+def matching_work(name, top='.'):
+    """The work folders that name can mean, as {folder: object-night}.
+
+    name is an object, an object with its night (also if the folder has no date), or
+    the name of a folder. None means all of them.
+    """
+    found = {folder: '-'.join(reduced)
+             for folder, reduced in inputs.reductions(top).items()}
+    if name is None:
+        return found
+    wanted = inputs.folder_name(name)
+    matches = {folder: label for folder, label in found.items() if wanted in (
+        os.path.basename(folder), label, label.rpartition('-')[0])}
+    # An object with its night is one folder, even if there is a copy of it
+    exact = {folder: label for folder, label in matches.items()
+             if wanted == os.path.basename(folder) and
+             wanted != label.rpartition('-')[0]}
+    return exact or matches
+
+
 def find_work(objname=None):
     """The work folder of an object that was reduced before.
 
-    objname is the object or the name of its folder, which is only needed if there
-    are more. Otherwise the user can choose. A work folder of version 1.0, without
-    folders for each object, is used as it is.
+    objname is the object, with its night if there are several, or the name of its
+    folder. It is only needed if there are more. Otherwise the user can choose. A work
+    folder of version 1.0, without folders for each object, is used as it is.
     """
     if glob('work/rec/sci*rec*.fits') and objname is None:
         return 'work'
-    found = sorted({os.path.dirname(os.path.dirname(f))
-                    for f in glob('work/*/rec/sci*rec*.fits')})
-    if objname is not None:
-        wanted = inputs.folder_name(objname)
-        found = [f for f in found if wanted in (
-            os.path.basename(f), os.path.basename(f).rpartition('-')[0])]
-    if not found:
+    matches = matching_work(objname)
+    if not matches:
         sys.exit('There is no reduction%s in %s. Start with the archive, folder or '
                  'frames from SALT.' % (
                      ' of ' + objname if objname else '', os.path.abspath('work')))
+    found = sorted(matches)
     if len(found) > 1:
         print('There is more than one reduction here:')
         if not interactive:
-            sys.exit('\n'.join(['  ' + os.path.basename(f) for f in found] +
+            sys.exit('\n'.join(['  ' + matches[f] for f in found] +
                                ['Choose one with --object']))
         for number, folder in enumerate(found, 1):
-            print('  %d. %s' % (number, os.path.basename(folder)))
+            print('  %d. %s, in %s' % (number, matches[folder], folder))
         answer = ''
         while not (answer.isdigit() and 1 <= int(answer) <= len(found)):
             try:
@@ -344,8 +361,8 @@ def find_work(objname=None):
 def find_std_folder(stdsfolder, subfolder):
     """Find the standard star's work folder.
 
-    It can be given itself, by its name in our own work/, or as the folder in which
-    the standard star was reduced.
+    It can be given itself, by its name in our own work/, as the star with its night,
+    or as the folder in which the standard star was reduced.
     """
     paths = [stdsfolder, os.path.join('work', stdsfolder),
              os.path.join(stdsfolder, 'work')]
@@ -355,7 +372,8 @@ def find_std_folder(stdsfolder, subfolder):
     for path in paths:
         if os.path.isdir(os.path.join(path, subfolder)):
             return os.path.abspath(path)
-    return os.path.abspath(stdsfolder)
+    matches = list(matching_work(stdsfolder))
+    return os.path.abspath(matches[0] if len(matches) == 1 else stdsfolder)
 
 
 def choose_standard(stdsfolder, savedfolder):
@@ -1682,7 +1700,11 @@ def clean_target(places):
     cleaning.plot('clean.png', title, edits)
     again = 'rusalt_claude.py --stages clean'
     if workdir != 'work':
-        again += ' --object ' + os.path.basename(workdir)
+        # With the night if the object has several
+        folder = os.path.basename(workdir)
+        matches = matching_work(folder, top)
+        again += ' --object ' + (folder if len(matches) < 2 else
+                                 matches[os.path.join(top, workdir)])
     if interactive:
         print('  They are numbered in the plot. Look for real narrow lines.\n'
               '  In the plot, drag across a spike or dip to replace it, or click on '
@@ -1759,8 +1781,8 @@ def main():
     parser.add_argument(
         '--object', default=None,
         help='Reduce only this target (as in the OBJECT keyword). Without it, if '
-        'there are several, you can choose. To repeat stages, it can also be the '
-        'name of a folder in work/, such as SN2026ahvu-20261109.')
+        'there are several, you can choose. To repeat stages, add the night if the '
+        'object has several, such as SN2026ahvu-20261109.')
     parser.add_argument(
         '--wavesol', action='append', default=[], metavar='SOURCE',
         help='Where to find the wavelengths for a standard star: the .tar.bz2 '

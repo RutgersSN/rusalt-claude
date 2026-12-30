@@ -83,43 +83,71 @@ a Mac may ask whether it can accept incoming connections. It waits for your answ
 
 ## Run
 
-Activate the environment (`conda activate rusalt_claude`) and start in an empty
-folder, with the archive SALT sends:
+Make a folder for each night, named by its date. Activate the environment, and start the
+pipeline in that folder with the archive SALT sends:
 
 ```
-rusalt_claude.py 2026-1-MLT-004.20261109.tar.bz2
+conda activate rusalt_claude
+mkdir 20261109 && cd 20261109
+rusalt_claude.py ../2026-1-MLT-004.20261109.tar.bz2
 ```
+
+The archive can be anywhere. If you already have SALT's frames, put them in the folder of the
+night and run `rusalt_claude.py` without a file name.
 
 This copies the needed files from the archive's `product` folder to
 `2026-1-MLT-004.20261109/product`, lists the objects and asks which ones to
 reduce, standard stars first. The finished spectra go to the folder you started in:
 
 ```
-SN2026ahvu-SALT-20261109.fits        the finished spectrum: flux
-SN2026ahvu-SALT-20261109_err.fits    its uncertainty (1 sigma)
-SN2026ahvu-SALT-20261109.dat         both as text, with a header line: wavelength
-                                     (in air, A), flux, uncertainty (erg/cm2/s/A)
-rusalt_claude.log                    everything that was shown in the terminal
-work/LTT7987-20261109/               intermediate files of the standard star
-work/SN2026ahvu-20261109/            and of the target
-2026-1-MLT-004.20261109/product/     SALT's files
+standards/                               standard stars, shared by all nights
+20261109/                                the folder you started in
+    SN2026ahvu-SALT-20261109.fits        the finished spectrum: flux
+    SN2026ahvu-SALT-20261109_err.fits    its uncertainty (1 sigma)
+    SN2026ahvu-SALT-20261109.dat         both as text, with a header line: wavelength
+                                         (in air, A), flux, uncertainty (erg/cm2/s/A)
+    rusalt_claude.log                    everything that was shown in the terminal
+    work/LTT7987/                        intermediate files of the standard star
+    work/SN2026ahvu/                     and of the target
+    2026-1-MLT-004.20261109/product/     SALT's files
 ```
 
-Every object and night has its own folder in `work/`, so you can reduce several nights
-in the same place. This README calls it the work folder.
+This README calls the folder of an object in `work/` its work folder. If you do reduce a
+second night of the same object in the same place, that night gets its own work folder with
+the date, such as `work/SN2026ahvu-20261112`, so nights are never mixed.
 
 Each target uses the standard star with the most grating settings in common, from
-the same night or a saved one from another night (see the next section).
-The command for each object is printed. To repeat a step, start in the same folder and
-name the object:
+the same night or a saved one from another night
+(see [below](#standard-stars-from-other-nights)). The command for each object is printed.
+
+### Repeating a stage
+
+Start in the folder of the night again, and give the stages without the archive:
 
 ```
-rusalt_claude.py --object SN2026ahvu --stages extract+ --stdfolder LTT7987-20261109
+cd 20261109
+rusalt_claude.py --stages extract+
 ```
 
-Without `--object` you can choose, if there is more than one. If the object has several
-nights, give the name of its folder in `work/`, such as `--object SN2026ahvu-20261109`.
-`--stdfolder` is only needed if you do not want the saved standard star.
+`extract+` is `extract` and all stages after it. `--stages extract` runs only that one,
+`--stages extract,split1d` two, and `--stages lax-extract` a range. The stages are listed
+by `rusalt_claude.py --help`.
+
+If several objects were reduced, you are asked which one:
+
+```
+There is more than one reduction here:
+  1. LTT7987-20261109, in work/LTT7987
+  2. SN2026ahvu-20261109, in work/SN2026ahvu
+Which one? Type its number:
+```
+
+Or name it yourself: `--object SN2026ahvu`. Add the night only if the object has several here:
+`--object SN2026ahvu-20261109`.
+
+If the archive had a standard star, it is saved, and is found again by itself. To use another
+one, give its name in `work/` or its folder with `--stdfolder`, such as
+`--stdfolder LTT7987`.
 
 ### Other ways to start
 
@@ -145,9 +173,7 @@ spectrum, because IRAF does not open a file with an extension by its name alone.
 stars have no finished spectrum; their curves are saved for other nights (see below). In
 the work folder, `sci_com.fits`
 is the combined spectrum, `final.fits` also has the telluric correction, and
-`clean.fits` is that with residuals and spikes removed (see below). Stages can be given as before: `--stages
-extract`, `--stages extract,split1d`, `--stages lax-extract` or `--stages
-fluxcal+`.
+`clean.fits` is that with residuals and spikes removed (see below).
 
 Everything shown in the terminal, with your answers, is also saved in
 `rusalt_claude.log`. Later runs in the same folder are added at its
@@ -192,8 +218,9 @@ standards/20261109.900/tel/          telluric correction
 ```
 
 - **Which `standards` folder:** the closest one up to three levels above the folder
-  you start in. If there is none, it is made next to that folder. `--standards
-  FOLDER` gives another one. Folders you made yourself with this layout work too.
+  you start in. If there is none, it is made next to that folder, so nights with their
+  folders side by side share it. `--standards FOLDER` gives another one. Folders you made
+  yourself with this layout work too.
 - **Which star:** if the target's own night has no standard star with all its
   settings, the saved star with the most of the target's settings (grating and
   grating angle) is used, and of those the one from the closest night. It is
@@ -495,6 +522,13 @@ by Steve Crawford, et al. The `rusalt` pipeline was heavily modified and updated
 Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with 
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
+
+### After version 1.1 (not released yet)
+
+- **Work folders have the name of the object**, such as `work/SN2026ahvu`. The date is only
+  added for a second night in the same place. Folders of versions 1.0 and 1.1 can still be
+  used.
+- **A folder for each night** is recommended (see [Run](#run)).
 
 ### Version 1.1 (2026 December 29)
 
