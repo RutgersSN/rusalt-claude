@@ -1295,9 +1295,8 @@ def stdsensfunc():
             exptime=header['EXPTIME'], thresh=10)
         os.makedirs('std', exist_ok=True)
         name = os.path.basename(f).replace('x1d', 'sens').replace('sci', 'std')
-        # leave out 40 points at each end
-        np.savetxt('std/' + name.replace('.fits', '.dat'),
-                   np.transpose([lam, sens])[40:-40])
+        # The whole curve: without its ends, the flux near 3500 A is too low
+        np.savetxt('std/' + name.replace('.fits', '.dat'), np.transpose([lam, sens]))
 
 
 @in_work

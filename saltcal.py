@@ -99,10 +99,32 @@ def sensitivity(wave, flux, err, stdfile, extfile, airmass, exptime, thresh=10):
 
 # --- speccal -----------------------------------------------------------------
 
+EDGE = 40                # points at an end of a curve that give its slope there
+REACH = 60.0             # a curve is continued at most this far, in Angstrom
+
+
+def curve_at(wave, senswave, sens):
+    """The sensitivity curve at wave, continued with the same slope past its ends.
+
+    Curves saved by older versions end 40 points before the spectrum does. The
+    sensitivity falls so steeply at 3500 A that using its last value there makes the
+    flux up to 20% too low.
+    """
+    curve = np.interp(wave, senswave, sens)
+    for end, inside in ((0, slice(0, EDGE)), (-1, slice(-EDGE, None))):
+        beyond = wave < senswave[0] if end == 0 else wave > senswave[-1]
+        if beyond.any() and (sens[inside] > 0).all():
+            slope = np.polyfit(senswave[inside] - senswave[end],
+                               np.log(sens[inside]), 1)[0]
+            distance = np.clip(wave[beyond] - senswave[end], -REACH, REACH)
+            curve[beyond] = sens[end] * np.exp(slope * distance)
+    return curve
+
+
 def flux_calibrate(wave, flux, err, senswave, sens, extfile, airmass, exptime):
     """Return the flux-calibrated spectrum and its error."""
     extwave, extmag = np.loadtxt(extfile, usecols=(0, 1), unpack=True)
     extinction = 10 ** (-0.4 * airmass * np.interp(wave, extwave, extmag))
     scale = (extinction * exptime * np.diff(wave).mean() *
-             np.interp(wave, senswave, sens))
+             curve_at(wave, senswave, sens))
     return flux / scale, err / scale

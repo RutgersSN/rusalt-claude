@@ -577,8 +577,8 @@ target's own light, and would make SN2026ahvu 11% too faint.
 
 ## Bugs of rusaltF.py that are fixed
 
-Tested one by one on SN2026ahvu and LTT7987. Together they change the flux by less
-than 2% above 3700 A and up to 4% below that.
+Tested one by one on SN2026ahvu and LTT7987. Together, all but the last change the flux
+by less than 2% above 3700 A and up to 4% below that.
 
 - **Errors were written into the wrong band.** `fluxcal` put the calibrated errors in
   the sky band (2), so `speccombine` scaled the spectra with errors in counts. They
@@ -588,6 +588,11 @@ than 2% above 3700 A and up to 4% below that.
 - **Flux below -1e-17 was left out** when combining, which made faint targets too
   bright where the sky is bright.
 - **Errors were treated as variances** when smoothing the sensitivity curve.
+- **The flux turned down at the blue end.** The sensitivity curves were saved without
+  their 40 points at each end, and their last value was used from there on. That made the
+  flux at 3500-3540 A up to 20% too low, and other ends of chips wrong by up to 5%. The
+  whole curve is now saved. Curves that were saved without their ends still work: they
+  are continued with the same slope.
 
 ## Matching the spectra before they are combined
 
