@@ -56,12 +56,33 @@ if ! { make "${options[@]}" obm/libobm.a && ar r obm/libobm.a obm/layout/*.o &&
 fi
 
 # Programs in the window look up the terminal type "xgterm" with the system's
-# ncurses or conda's, which can store it differently, so do it with both
+# ncurses or conda's, which can store it differently, so do it with both. One is
+# enough if the other fails. Each writes to its own folder first, so that a crash
+# cannot damage what the other one wrote. TERMINFO and TERMINFO_DIRS are unset, because
+# conda's tic crashes on a Mac if they name a folder without xterm-r5, as in iTerm2.
 share=$CONDA_PREFIX/share/xgterm
 mkdir -p "$share/terminfo" "$CONDA_PREFIX/libexec" "$CONDA_PREFIX/share/man/man1"
+# The Backspace key sends ^?, which not every ncurses has in its xterm-r5
+sed -i.orig 's/use=xterm-r5/kbs=^?, use=xterm-r5/' xgterm/xgterm.terminfo
+known=
 for tic in /usr/bin/tic "$CONDA_PREFIX/bin/tic"; do
-    [ -x "$tic" ] && "$tic" -o "$share/terminfo" xgterm/xgterm.terminfo
+    if [ -x "$tic" ]; then
+        rm -rf entry
+        mkdir entry
+        if (set +e; unset TERMINFO TERMINFO_DIRS
+            "$tic" -o entry xgterm/xgterm.terminfo; exit $?) > tic.log 2>&1; then
+            cp -R entry/. "$share/terminfo/"
+            known=yes
+        else
+            echo "$tic did not work, which is no problem if the other one does"
+        fi
+    fi
 done
+if [ -z "$known" ]; then
+    cat tic.log
+    echo "The terminal type xgterm could not be stored"
+    exit 1
+fi
 install -m644 xgterm/xgterm.man "$CONDA_PREFIX/share/man/man1/xgterm.1"
 install -m755 xgterm/xgterm "$CONDA_PREFIX/libexec/xgterm"
 cat > "$CONDA_PREFIX/bin/xgterm" <<END
