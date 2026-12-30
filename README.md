@@ -83,7 +83,7 @@ a Mac may ask whether it can accept incoming connections. It waits for your answ
 
 ## Run
 
-New here? The [tutorial](TUTORIAL.md) goes through three nights step by step.
+New here? The [tutorial](TUTORIAL.md) goes through four nights step by step.
 
 Make a folder for each night, named by its date. Activate the environment, and start the
 pipeline in that folder with the archive SALT sends:
@@ -167,12 +167,18 @@ one, give its name in `work/` or its folder with `--stdfolder`, such as
 - `--object` reduces only that object, without asking.
 - **`_wr` frames work alone.** Without SALT's `.json` files the chip gaps are found
   from the frame itself, and a few more columns next to them are masked.
-- **Original frames need `wavelength_solutions_*.json`** from the `product` folder
-  of the same night, because they are not wavelength calibrated, or a science
-  `_wr` frame with the same setting. Put it next to the frames or give it with
-  `--wavesol`. Frames without a solution are skipped with a warning. Add the other `.json` files and `mRSSBpm*.fits` too: they
-  hold the gain corrections, chip gaps and bad pixels.
-- An arc is not needed. If it is there, its spectrum is added to the extraction.
+- **Original frames are not wavelength calibrated.** They need one of these, next to the
+  frames or given with `--wavesol`:
+  - `wavelength_solutions_*.json` from SALT's `product` folder. Add the other `.json` files
+    and `mRSSBpm*.fits` too: they hold the gain corrections, chip gaps and bad pixels.
+  - **an arc with the same setting.** Its wavelengths are then
+    [worked out](#quicklook-data-wavelengths-from-the-arcs), without questions. This is for
+    quicklook data, which SALT has not calibrated yet.
+  - a science `_wr` frame with the same setting.
+
+  Frames without any of these are skipped with a warning.
+- With SALT's solution or `_wr` frames, an arc is not needed. If it is there, its spectrum is
+  added to the extraction.
 
 ### Questions of `apall`
 
@@ -212,11 +218,11 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 
 | Stage | What it does | Writes | Asks you | Repeat it |
 | --- | --- | --- | --- | --- |
-| `sorting` | Collects the frames of the object and its arcs, all on SALT's wavelength scale, and marks the bad pixels and chip gaps. [Checks SALT's cosmic ray cleaning](#checking-salts-cosmic-ray-cleaning) | `rec/` | Only if SALT's cleaning cut into the target: use the original frame or SALT's | `sorting+`, with the archive or frames, to use another `--cosmics`, `--from-original` or `--wavesol` |
+| `sorting` | Collects the frames of the object and its arcs, all on SALT's wavelength scale, or on [our own](#quicklook-data-wavelengths-from-the-arcs) if SALT has none yet, and marks the bad pixels and chip gaps. [Checks SALT's cosmic ray cleaning](#checking-salts-cosmic-ray-cleaning) | `rec/` | Only if SALT's cleaning cut into the target: use the original frame or SALT's | `sorting+`, with the archive or frames, to use another `--cosmics`, `--from-original` or `--wavesol` |
 | `skylines` | [Compares the wavelengths with sky lines](#checking-the-wavelengths-with-sky-lines) and corrects them if you want | `wav/` | Which correction, for each science frame. Not for standard stars | `skylines+`, to choose another correction |
 | `slitnormalize` | Corrects for the [light lost towards the ends of the slit](#slit-response) | `nrm/` | | `slitnormalize+`, after changing `APPLY_SLIT_RESPONSE` |
 | `background` | Fits the sky along the slit in every column, and subtracts it. The result is used to find cosmic rays, for `ds9` and for `--xsub`. The normal extraction does not use it | `bkg/` | | |
-| `lax` | Finds cosmic rays, in frames that SALT has not cleaned: those of standard stars, and originals. Others pass through unchanged | `lax/` | | `lax+`, with `--bright` if it cut into a bright target |
+| `lax` | Finds cosmic rays, in frames that SALT has not cleaned: those of standard stars, and originals. Others pass through unchanged | `lax/` | | `lax+`, with `--bright` if it still cut into a bright target |
 | `fixpix` | Replaces the cosmic rays by interpolating over them, because `apall` cannot leave out pixels | `fix/`, and `fxb/` without the sky | | |
 | `extract` | Extracts the spectrum of the target with IRAF's `apall`, which also subtracts the sky next to the target. Adds the arc spectrum from the same rows | `x1d/`, `database/` | The [questions of `apall`](#questions-of-apall), for each science frame. For standard stars only with `--interactive-standards` | `extract+`, to change the aperture, the trace or the rows for the sky |
 | `split1d` | Splits each spectrum into its three chips (`c1`, `c2`, `c3`), from blue to red | `x1d/` | | |
@@ -253,11 +259,11 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | **Standard stars** | |
 | `--stdfolder FOLDER` | Use this standard star: its name in `work/`, the folder in which it was reduced, or a saved one such as `standards/20261109.900`. The default is the star reduced in the same run, or else the best saved one |
 | `--standards FOLDER` | Where standard stars are saved for other nights. The default is the closest folder called `standards` (see [below](#standard-stars-from-other-nights)) |
-| `--wavesol SOURCE` | Where the wavelengths for a standard star are: SALT's archive of a science observation, which does not have to be unpacked or reduced, or a product folder or `_wr.fits` frame. Can be repeated, for example with one frame for each setting |
+| `--wavesol SOURCE` | Where the wavelengths for a standard star are: SALT's archive of a science observation, which does not have to be unpacked or reduced, or a product folder or `_wr.fits` frame, or an arc or its folder. Can be repeated, for example with one frame for each setting |
 | **Cosmic rays** | |
 | `--cosmics CHOICE` | `ask`, `salt` or `suggested`, for frames in which SALT's cleaning cut into the target. See [Checking SALT's cosmic ray cleaning](#checking-salts-cosmic-ray-cleaning) |
 | `--from-original` | Use the `mbxgpP*.fits` frames and SALT's wavelength solution for all frames, but not SALT's cosmic ray cleaning. The `lax` stage cleans them instead |
-| `--bright` | Gentler limits in the `lax` stage, for bright targets. Does nothing for frames that SALT has cleaned. Standard stars always have these limits |
+| `--bright` | Gentler limits in the `lax` stage, for bright targets. Without it they are only used for frames in which the normal ones find over 4 times more cosmic rays on the target than on the sky. Does nothing for frames that SALT has cleaned. Standard stars always have these limits |
 | **Wavelengths, extraction and cleaning** | |
 | `--skylines CHOICE` | `ask`, `keep`, `suggested`, `shift`, `linear` or `quadratic`, for all science frames. See [Checking the wavelengths](#checking-the-wavelengths-with-sky-lines) |
 | `--xsub` | Extract from `fxb/`, where the `background` stage has already subtracted the sky, fitted along the whole slit. Rarely needed, because `apall` subtracts the sky next to the target anyway. Try it if there is too little clean sky next to the target for that. Then `clean` finds few residuals of sky lines, and the uncertainty is too small on bright ones, because both use the sky that was subtracted by `apall` |
@@ -309,7 +315,7 @@ grating angle only, so look in `x1d/` for the others:
 | `SKYWMIN`, `SKYWMAX` | First and last wavelength at which sky lines were measured (A). Only if corrected |
 | `SKYWC0`, `SKYWC1`, `SKYWC2` | The polynomial of the offsets, highest power first. Only if corrected |
 | `SLITRESP` | Whether `slitnormalize` corrected for light lost along the slit |
-| `WAVESOLN`, `WAVEKEY` | The arc frame, and SALT's name for its wavelength solution |
+| `WAVESOLN`, `WAVEKEY` | The arc frame, and SALT's name for its wavelength solution, or `our own` |
 
 SALT's other keywords that change between exposures, such as `LST-OBS`, `TELALT` and `PA`, are
 also from that exposure. The science frames in `rec/` to `fxb/` have two more in their first header:
@@ -354,6 +360,9 @@ All are in the work folder. Those that ask you something are also shown in a win
 
 | Plot | Written by | What to look for |
 | --- | --- | --- |
+| `rec/arc*_lines.png` | `sorting` | Only if [we worked out the wavelengths](#quicklook-data-wavelengths-from-the-arcs). Top: the arc, with the lines that were identified. Are the strong ones? Bottom: how far they are from the fit. That should have no trend. Grey is beyond the last line, where the wavelengths are less certain |
+| `rec/arc*_slit.png` | `sorting` | The same arc along the slit. Left: the curvature of its lines with the fit, and what the fit leaves. Right: three lines in 2D, in the original and the rectified frame, where they should be straight and on the dotted line |
+| `rec/sci*_sky.png` | `sorting` | The same for sky lines in the science frame. They should be straight, but can be a little off the dotted line, because the spectrograph bends between the frame and its arc |
 | `rec/sci*_cosmics.png` | `sorting` | Only if SALT's cleaning cut into the target: the spectrum before and after it, and the part of the flux that was removed |
 | `wav/sci*.png` | `skylines` | Top: do the sky lines of the frame match the true ones? Bottom: the offsets and the possible corrections. Grey is where nothing was measured, and a red cross is an outlier |
 | `clean.png` | `clean` | `final.fits` with the numbered changes. Look for real lines among them |
@@ -500,6 +509,47 @@ choice can also be given with `--skylines`; with `--noninteractive` the default 
 - **It corrects the sky, not the target's position in the slit.** A target that
   is off centre in the slit still has its own small shift.
 
+## Quicklook data: wavelengths from the arcs
+
+Right after a night, SALT's quick reduction gives frames such as `mbxgpP202612210067.fits`
+without wavelengths. Put them in the folder of the night together with their arcs, and start
+the pipeline as usual ([example](TUTORIAL.md#4-a-quicklook-right-after-the-night)). No option is
+needed: if SALT has no solution for the night, `sorting` works it out from the arc with the same
+setting, or the closest one if there are more. It asks nothing:
+
+1. **First guess:** the grating equation and the optics of the camera give the wavelengths from
+   the header alone, within about 4 A. No other night is needed. For PG0700, PG0900,
+   PG1300 and PG2300 the numbers in it were fitted to SALT's solutions of November 2026. For
+   another grating, a solution at the same setting from another night is tried first, if you give
+   one with `--wavesol`.
+2. **Lines:** the guess is shifted until the lines of the arc fall on those in the list of
+   its lamp (`data/lines`, from PySALT), and a smooth correction is fitted to them.
+3. **Slit:** the same lines are followed along the slit for its curvature. This is allowed to
+   change with wavelength, which SALT's solutions do not have.
+
+SALT fills the chip gaps in these frames with interpolated values. They are masked, as always.
+
+**When not to trust it.** A warning is printed, and repeated at the end, if there are few lines, if
+they scatter by more than 0.4 pixels, cover less than 60% of the frame or fit the lamp poorly, or
+if the result is more than 10 A from the first guess. Look at the [plots](#plots) then. The
+frame is still used. If no solution is found at all, the frame is skipped.
+
+**How good it is.** For the eight arcs of 20261103 and 20261109, with PG0900:
+
+- Between the first and last line, and above 4000 A, the wavelengths in the central row are within
+  0.3 A of SALT's at most places. The largest difference is 1.4 A, at the bluest xenon line.
+- At the slit ends SALT's are up to 3.7 A different. Sky lines above 4500 A in the science frames
+  are up to 4.4 A off with SALT's solution, and up to 2.2 A with ours. The median is 0.7 A
+  with SALT's and 0.4 A with ours, over the whole slit.
+- Below 4000 A at 13.25 degrees, ours is bluer: by 1 to 2 A near 3750 A, and 5 A at 3500 A, where
+  there are no lines. SALT uses a line at 3799.4 A that seems
+  to be at 3797.9 A: with SALT's solution, six other argon lines from 3650 to 3864 A
+  are 1 to 3 A off.
+- SN2026ahvu, reduced both ways, has the same flux to 0.2% at most wavelengths.
+
+The other gratings were only tested with simulated arcs. Without lines, the wavelengths come from
+the model: for example below 6000 A with a neon lamp and PG0700.
+
 ## How the standard star gets its wavelengths
 
 The standard gets the wavelengths of the science frame taken at the same setting,
@@ -541,6 +591,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `rusalt_claude.py` | The stages, listed at the top with the folders they write |
 | `inputs.py` | Finds the frames in an archive, a folder or a list of files |
 | `saltwave.py` | Reads and applies SALT's wavelength solutions |
+| `arcwave.py` | Works out a wavelength solution from an arc, for quicklook data |
 | `skywave.py` | Compares wavelengths with sky lines and corrects them |
 | `slitlight.py` | Measures the light lost along the slit from sky lines |
 | `slitobjects.py` | Finds the bright objects on the slit, for the [warnings](#is-it-the-right-object) about them |
@@ -553,7 +604,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `runlog.py` | Keeps the log file |
 | `standards.py` | Saves standard stars and finds the best one for a target |
 | `install.sh`, `install/` | Install the environment and the programs that conda does not have |
-| `data/` | Standard stars, extinction curve and sky spectrum |
+| `data/` | Standard stars, extinction curve, sky spectrum, lines of the arc lamps and bad pixels |
 | `licenses/` | Licenses of the bundled programs and data |
 
 ## Slit response
@@ -665,7 +716,7 @@ to air wavelengths.
 ## Tests
 
 `python -m pytest tests` needs no IRAF. Set `RUSALT_SAMPLE` to SALT's product
-folder to also compare our rectified arcs with SALT's.
+folder to also compare our rectified arcs and our own solutions with SALT's.
 
 ## Version History
 
@@ -687,7 +738,12 @@ basis of `rusalt_claude`.
 - **A warning if the wrong star may be extracted**: when there is more than one bright object
   on the slit, or when the extracted one is [far from the usual row](#is-it-the-right-object).
 - **`--wavesol` with an archive** now also uses its list of bad pixels, as it did with a folder.
-- **A [tutorial](TUTORIAL.md)** with three example nights.
+- **[Quicklook data](#quicklook-data-wavelengths-from-the-arcs)**, which SALT has not wavelength
+  calibrated yet, can be reduced. The wavelengths are worked out from the arcs without
+  questions, with plots to check them. (The old `--fastred` is not needed.)
+- **Bright targets** are recognized by the `lax` stage, which then uses the limits of `--bright`.
+- **The bad pixels** of frames binned 2x4 are known without SALT's `mRSSBpm2x4.fits`.
+- **A [tutorial](TUTORIAL.md)** with four example nights.
 
 ### Version 1.1 (2026 December 29)
 

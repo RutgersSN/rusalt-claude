@@ -4,7 +4,7 @@ The pipeline itself has the MIT license, in `../LICENSE`. These are bundled here
 
 | What | Where | License |
 | --- | --- | --- |
-| Parts of PySALT | `saltcal.py`, `data/` | BSD, `../LICENSE.pysalt` |
+| Parts of PySALT | `saltcal.py`, `data/` (also the line lists in `data/lines`) | BSD, `../LICENSE.pysalt` |
 | Sky spectrum of PypeIt | `data/sky` | BSD, `../LICENSE.pypeit` |
 | Layout widget of Xaw3d | `install/xaw3d-layout` | MIT X Consortium, at the top of its files |
 | SNID 5.0 | `install/snid`, binary version | GPL 3 or later, `gpl-3.0.txt` in the source archive |
@@ -16,5 +16,7 @@ The pipeline itself has the MIT license, in `../LICENSE`. These are bundled here
 
 The standard star tables in `data/standards` are from ESO
 (ftp://ftp.eso.org/pub/stecf/standards/hststan/).
+
+The bad pixel mask in `data/bpm` is the one that SALT delivers with its data.
 
 `install.sh` downloads everything else from its own web site.

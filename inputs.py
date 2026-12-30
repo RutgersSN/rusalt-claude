@@ -98,6 +98,34 @@ def frames_in(folder):
     return frames
 
 
+def frames_named(path):
+    """Like frames_in, for one original frame. Empty if it is something else."""
+    match = FRAME.match(os.path.basename(path))
+    return {match.group(1): {'original': path}} if match and not match.group(2) \
+        else {}
+
+
+def arcs_for(name, header, frames, samenight=True):
+    """The original arcs with a frame's setting and binning, the closest first.
+
+    name is the frame, such as mbxgpP202611090058. With samenight, only arcs of its
+    own night count.
+    """
+    found = []
+    night, number = name[-12:-4], int(name[-12:])
+    for arc, files in frames.items():
+        if 'original' not in files or (samenight and arc[-12:-4] != night):
+            continue
+        other = fits.getheader(files['original'])
+        if str(other.get('OBSTYPE', '')).strip() == 'ARC' and \
+                other.get('CCDSUM') == header['CCDSUM'] and \
+                str(other.get('GRATING', '')).startswith('P') and \
+                setting(other) == setting(header):
+            found.append((abs(saltwave.days(arc[-12:-4]) - saltwave.days(night)),
+                          abs(int(arc[-12:]) - number), files['original']))
+    return [path for _, _, path in sorted(found)]
+
+
 def collect(paths):
     """Find the frames in archives, folders and files.
 
@@ -141,7 +169,8 @@ def collect(paths):
 def wavelength_sources(paths):
     """Turn what was given with --wavesol into folders and _wr files.
 
-    Each can be a folder, an archive or a _wr frame, whose folder is searched too.
+    Each can be a folder, an archive, or a _wr frame or arc, whose folder is
+    searched too.
     """
     sources = []
     for path in paths:
@@ -152,11 +181,11 @@ def wavelength_sources(paths):
             sys.exit('There is no file or folder %s' % path)
         elif ARCHIVE.search(path):
             sources.append(unpack(path, solutions=True))
-        elif path.endswith('_wr.fits'):
+        elif path.endswith('_wr.fits') or frames_named(path):
             sources.append(path)
         else:
-            sys.exit('--wavesol needs a folder, an archive or a _wr.fits frame, '
-                     'not %s' % path)
+            sys.exit('--wavesol needs a folder, an archive, a _wr.fits frame or an '
+                     'arc (mbxgpP*.fits), not %s' % path)
     return [os.path.abspath(source) for source in sources]
 
 

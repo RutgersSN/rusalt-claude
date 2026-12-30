@@ -5,7 +5,7 @@ Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
 
 Starts from the wavelength calibrated frames that SALT delivers
 (mbxgpP*_wr.fits), or from the original ones (mbxgpP*.fits) and SALT's wavelength
-solution.  The final products are flux calibrated and telluric corrected spectra.
+solution.  If there is none yet, it is worked out from the arcs.  The final products are flux calibrated and telluric corrected spectra.
 
 This is the Python 3 successor of rusaltF.py, and still uses its method and much
 of its code.  IRAF is called through PyRAF.  See README.md for how to
@@ -37,7 +37,7 @@ Stages, in order, with the folder in the work folder that each one writes:
                           and .dat, in the folder where the pipeline was started
 
 The other modules are inputs.py (finding the frames), saltwave.py (SALT's
-wavelength solutions), skywave.py (sky lines), slitlight.py (slit response),
+wavelength solutions), arcwave.py (our own, from arcs), skywave.py (sky lines), slitlight.py (slit response),
 slitobjects.py (warnings about other objects on the slit), cosmics.py (check of SALT's
 cosmic ray cleaning), saltcal.py (sensitivity and flux calibration), scaling.py
 (matching the spectra to combine), uncertainty.py (their uncertainty), standards.py
@@ -66,6 +66,7 @@ from astropy.wcs import WCS
 from scipy import interpolate, ndimage, optimize
 from scipy.signal import savgol_filter
 
+import arcwave
 import cleaning
 import cosmics
 import inputs
@@ -624,7 +625,7 @@ def write_rectified(outfile, data, primary, w1, dw, strips, reference, key):
             ('DC-FLAG', 0, 'Dispersion Corrected image'),
             ('BPMEXT', 2, 'Extension of the bad pixel mask'),
             ('WAVESOLN', reference, 'Arc frame of the wavelength solution'),
-            ('WAVEKEY', key, 'SALT wavelength solution')):
+            ('WAVEKEY', key, 'Wavelength solution')):
         sci.header[key] = (value, comment)
     fits.HDUList([fits.PrimaryHDU(header=primary), sci,
                   fits.ImageHDU(bpm, name='BPM')]).writeto(
@@ -727,6 +728,38 @@ def matching_arc(frames, header, name):
         int(arc[-12:]) - int(name[-12:])))
 
 
+def solve_arc(name, header, frames, solutions, folders, solved, samenight=True):
+    """Our own wavelength solution for a frame, from the arcs in frames, or None.
+
+    The closest arc without problems is used, or else the closest one that has a
+    solution. solutions can help with the first guess. solved keeps what was done.
+    """
+    best = None
+    for arc in inputs.arcs_for(name, header, frames, samenight):
+        if arc not in solved:
+            print('%s: working out the wavelengths of this arc' %
+                  os.path.basename(arc))
+            try:
+                sol = arcwave.solve(arc, solutions, folders)
+            except saltwave.WaveError as error:
+                print('  no solution: %s' % error)
+                sol = None
+            solved[arc] = sol
+            if sol is not None:
+                print('\n'.join(arcwave.describe(sol)))
+                plots = '%s/rec/arc%05.2frec%s' % (
+                    workdir, float(header['GR-ANGLE']), inputs.frame_number(arc))
+                title = '%s, %s lamp' % (os.path.basename(arc), sol['lamp'])
+                arcwave.plot_lines(plots + '_lines.png', title, sol)
+                arcwave.plot_slit(plots + '_slit.png', title, sol)
+                print('  Plots: %s_lines.png and _slit.png' % plots)
+        sol = solved[arc]
+        if sol is not None and not sol['problems']:
+            return sol
+        best = best or sol
+    return best
+
+
 def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             cosmicchoice='ask'):
     """Collect one target's frames, all on SALT's wavelength scale, in rec/.
@@ -736,22 +769,31 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
     fromoriginal, that is done for every frame, so that cosmic rays are removed by
     our own lax stage instead of by SALT. Otherwise that is offered for the
     frames in which SALT's cosmic ray cleaning has cut into the target.
+
+    If SALT has no solution for the night yet (quicklook data), it is worked out here
+    from the arcs, see arcwave.py.
     """
     datafolders, frames, chosen = inputs.collect(paths)
     allfolders = list(datafolders)
     # _wr frames to take wavelengths from if SALT's file with them is not there
     wrfiles = [files['wr'] for files in frames.values() if 'wr' in files]
+    # and frames that can be arcs
+    arcframes = dict(frames)
     for source in wavesources:
         if os.path.isdir(source):
             allfolders.append(source)
-            wrfiles += [files['wr'] for files in
-                        inputs.frames_in(source).values() if 'wr' in files]
+            more = inputs.frames_in(source)
+            wrfiles += [files['wr'] for files in more.values() if 'wr' in files]
         else:
             allfolders.append(os.path.dirname(source))
-            wrfiles.append(source)
+            more = inputs.frames_named(source)
+            if not more:
+                wrfiles.append(source)
+        arcframes = {**more, **arcframes}
     solutions = saltwave.load_solutions(allfolders)
     if not solutions:
-        print('No wavelength_solutions_*.json file in ' + ' or '.join(allfolders))
+        print('No wavelength_solutions_*.json file in %s, so the wavelengths are '
+              'worked out from the arcs if needed' % ' or '.join(allfolders))
 
     targets = inputs.targets_in(frames, chosen)
     if objname is None:
@@ -768,7 +810,7 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
         cosmicchoice = 'suggested'
 
     os.makedirs(os.path.join(workdir, 'rec'), exist_ok=True)
-    arcs, written = {}, []
+    arcs, written, solved, doubtful = {}, [], {}, []
     for name in sorted(targets[objname]):
         files = dict(frames[name])
         haswr = 'wr' in files
@@ -788,23 +830,31 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
         primary['NIGHT'] = night
         outbase = '%s/rec/sci%05.2frec%s' % (
             workdir, float(primary['GR-ANGLE']), inputs.frame_number(name))
+        sol, error = None, None
         try:
             sol = saltwave.find_solution(primary, solutions, nx)
-        except saltwave.WaveError as error:
-            sol = None
+        except saltwave.WaveError as problem:
+            error = problem
+        if 'wr' not in files and (sol is None or sol['night'] != name[-12:-4]):
+            # SALT has none for this night: an arc of the night itself is best
+            ours = solve_arc(name, primary, arcframes, solutions, folders, solved)
+            if ours is not None and (sol is None or not ours['problems']):
+                sol = ours
+        if sol is None:
             if 'wr' not in files:
                 try:
                     sol = saltwave.find_in_wr(primary, wrfiles, nx, folders)
                 except saltwave.WaveError:
-                    pass
+                    sol = solve_arc(name, primary, arcframes, solutions, folders,
+                                    solved, samenight=False)
             if sol is None and 'wr' not in files:
-                message = ('%s was skipped: %s\n  An original frame needs the '
-                           'wavelengths of a science observation with the same '
-                           'setting. Give its archive, product/ folder or '
-                           '_wr.fits frame with --wavesol.' % (
+                message = ('%s was skipped: %s\n  An original frame needs an arc '
+                           'with the same setting, or the wavelengths of a science '
+                           'observation. Give the arc, or the archive, product/ '
+                           'folder or _wr.fits frame with --wavesol.' % (
                                os.path.basename(source),
                                error if solutions else 'there is no file with '
-                               'wavelength solutions.'))
+                               'wavelength solutions, and no arc that works.'))
                 if haswr:
                     message += ' The _wr file of this frame works without it.'
                 warn(message)
@@ -851,7 +901,15 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             elif crmask is not None:
                 count_cosmic_rays(data, crmask)
         else:
-            if reference:
+            if 'problems' in sol:
+                print('%s: applying our own solution of arc %s' % (
+                    os.path.basename(source), reference))
+                if sol['problems'] and reference not in doubtful:
+                    doubtful.append(reference)
+                    warn('the wavelengths from arc %s are not reliable: %s. Look at '
+                         'its plot in %s/rec.' % (
+                             reference, '; '.join(sol['problems']), workdir))
+            elif reference:
                 print('%s: applying the SALT solution %s (arc %s, night %s)' % (
                     os.path.basename(source), key, reference, sol['night']))
             else:
@@ -865,7 +923,12 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             if sol['night'] != saltwave.night_of(primary):
                 print('  WARNING: this solution is from another night. Check '
                       'the offsets in the skylines stage.')
+            original = data
             data = rectify_original(data, primary, sol, folders, source)
+            if 'problems' in sol and arcwave.plot_sky(
+                    outbase + '_sky.png', '%s: sky lines' %
+                    os.path.basename(source), sol, original, data):
+                print('  Plot: %s_sky.png' % outbase)
 
         if '_ff' in os.path.basename(source):
             print('  WARNING: SALT flat-fielded this frame. The standard star '
@@ -887,7 +950,7 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
 
     # The arcs are only used to add an arc spectrum to each extraction
     for name, (sol, w1, dw, strips, key) in sorted(arcs.items()):
-        files = frames.get(name, {})
+        files = arcframes.get(name, {})
         if not files or ('wr' not in files and sol is None):
             print('WARNING: arc %s was not found' % name)
             continue
@@ -972,7 +1035,7 @@ def skylines(choice='ask'):
                     '%s, %s' % (hdu[0].header['OBJECT'], os.path.basename(f)),
                     wave, sky, good, points, bad, show=asking)
                 if standard:
-                    print("  standard star: SALT's wavelengths are kept")
+                    print('  standard star: the wavelengths are kept')
                 else:
                     correction = choose_correction(used, choice)
                 skywave.close_plots()
@@ -980,7 +1043,7 @@ def skylines(choice='ask'):
                 skywave.correct_frame(hdu, correction)
                 print('  wavelengths corrected (%s)' % correction['kind'])
             elif not standard:
-                print("  SALT's wavelengths are kept")
+                print('  the wavelengths are kept')
             skywave.write_keywords(header, correction)
             hdu.writeto(outfile, overwrite=True)
     print('\nPlots are in %s/wav/' % workdir)
@@ -1077,15 +1140,45 @@ def isstdstar(f):
     return is_standard(fits.getval(f, 'OBJECT'))
 
 
+def find_cosmic_rays(sci, bpm, ranges, gentle):
+    """The mask of the cosmic rays in a frame, found in each chip separately."""
+    from astroscrappy import detect_cosmics
+    crmask = np.zeros_like(bpm)
+    sigclip, objlim = (10.0, 3.0) if gentle else (4.0, 1.0)
+    for first, last in ranges:
+        chip = np.s_[:, first:last]
+        # The sky level is still in the frame, so none is given. The default readout
+        # noise works well enough
+        crmask[chip], _ = detect_cosmics(
+            sci[chip].astype(np.float32), inmask=bpm[chip] > 0,
+            sigclip=sigclip, objlim=objlim, sigfrac=0.1, gain=1.0)
+    return crmask
+
+
+def cuts_into_target(sci, bpm, crmask):
+    """Were many more cosmic rays found on the target than on the sky?
+
+    Then most are not cosmic rays, but the target itself, which is bright. The
+    target is taken to be the brightest row.
+    """
+    ny, nx = sci.shape
+    lo, hi = ny // 5, 4 * ny // 5
+    row = lo + int(np.argmax(np.median(sci[lo:hi, nx // 3:2 * nx // 3], axis=1)))
+    good = bpm[row] == 0
+    on = crmask[row - 5:row + 6][:, good].mean()
+    sky = np.delete(crmask, np.s_[row - 20:row + 21], axis=0)[lo:hi][:, good].mean()
+    return on > max(4 * sky, 0.01)
+
+
 @in_work
 def lax(bright=False):
     """Find cosmic rays with astroscrappy (bkg/ to lax/).
 
     The mask goes to the CRM extension; fixpix replaces the pixels.  Frames that
     SALT has already cleaned are passed on with an empty mask.  Bright targets get
-    gentler limits, so that they are not mistaken for cosmic rays themselves.
+    gentler limits, so that they are not mistaken for cosmic rays themselves. That is
+    done without bright too if it turns out to be needed.
     """
-    from astroscrappy import detect_cosmics
     for f in find_files('bkg/*bkg*.fits', 'No sky-subtracted frames for lax.'):
         with fits.open(f) as hdu:
             sci, bpm = hdu['SCI'].data, hdu['BPM'].data
@@ -1096,17 +1189,14 @@ def lax(bright=False):
                 gentle = bright or isstdstar(f) or 'CRGENTLE' in hdu[0].header
                 print('%s: finding cosmic rays%s' % (
                     f, ', with the limits for bright targets' if gentle else ''))
-                sigclip, objlim = (10.0, 3.0) if gentle else (4.0, 1.0)
-                for first, last in chip_ranges(hdu):
-                    chip = np.s_[:, first:last]
-                    # The sky level is still in the frame, so none is given. The
-                    # default readout noise works well enough
-                    found, _ = detect_cosmics(
-                        sci[chip].astype(np.float32), inmask=bpm[chip] > 0,
-                        sigclip=sigclip, objlim=objlim, sigfrac=0.1, gain=1.0)
-                    crmask[chip] = found
-                    # Flag them with a large negative number
-                    sci[chip][found] = -1000000
+                ranges = chip_ranges(hdu)
+                crmask = find_cosmic_rays(sci, bpm, ranges, gentle)
+                if not gentle and cuts_into_target(sci, bpm, crmask):
+                    print('  these cut into the target, so they are found again with '
+                          'the limits for bright targets')
+                    crmask = find_cosmic_rays(sci, bpm, ranges, True)
+                # Flag them with a large negative number
+                sci[crmask > 0] = -1000000
             hdu.append(fits.ImageHDU(crmask, name='CRM'))
             hdu.writeto(output_name(f, 'bkg', 'lax'), overwrite=True)
 
@@ -1853,8 +1943,8 @@ def make_parser():
         '--wavesol', action='append', default=[], metavar='SOURCE',
         help="Where to find the wavelengths for a standard star: SALT's .tar.bz2 "
         'archive of a science observation with the same setting, from any night. It '
-        'does not have to be unpacked or reduced. A product folder or a _wr.fits '
-        'frame works too. Can be repeated.')
+        'does not have to be unpacked or reduced. A product folder, a _wr.fits '
+        'frame, or an arc (mbxgpP*.fits) or its folder works too. Can be repeated.')
 
     group = parser.add_argument_group('cosmic rays')
     group.add_argument(
@@ -1868,8 +1958,9 @@ def make_parser():
         'its cosmic ray cleaning.')
     group.add_argument(
         '--bright', action='store_true',
-        help='Less aggressive cosmic ray removal for bright objects. It does not '
-        'affect frames that SALT has already cleaned.')
+        help='Less aggressive cosmic ray removal for bright objects. Without it, that '
+        'is only done for frames that need it. It does not affect frames that SALT '
+        'has already cleaned.')
 
     group = parser.add_argument_group('wavelengths, extraction and cleaning')
     group.add_argument(

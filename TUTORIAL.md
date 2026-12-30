@@ -1,13 +1,14 @@
 # Tutorial
 
-This reduces three nights with `rusalt_claude`, from what SALT sends to a finished spectrum.
-They are the three cases you will usually meet:
+This reduces four nights with `rusalt_claude`, from what SALT sends to a finished spectrum.
+They are the cases you will usually meet:
 
 1. [A night with a target and a standard star](#1-a-target-and-its-standard-star)
 2. [A night with only a target](#2-a-night-with-only-a-target)
 3. [A standard star observed on its own](#3-a-standard-star-observed-on-its-own)
+4. [A quicklook right after the night](#4-a-quicklook-right-after-the-night)
 
-Do the first one in full, because the other two only explain what is different. The data are
+Do the first one in full, because the others only explain what is different. The data are
 not included, so use your own archives and change the names. The [README](README.md) has the
 details of every [stage](README.md#stages), [option](README.md#options) and [output
 file](README.md#output-files).
@@ -33,6 +34,7 @@ salt/
     20261103/                            you make these, one for each night
     20261109/
     20261207/
+    20261221/
     standards/                           made by the pipeline, shared by all nights
 ```
 
@@ -323,6 +325,78 @@ This replaces the finished spectrum, so copy it first if you want to compare. We
 a flux about 9% lower than LTT7987 did, and nearly the same shape, within about 4% at most
 wavelengths. This is a good way to see how far you can trust the calibration.
 
+## 4. A quicklook right after the night
+
+The archive comes after SALT has processed the night. Before that, there is a quick
+reduction with only original frames, such as `mbxgpP202612210067.fits`, without wavelengths.
+On 20261221 there were four of SN2026ahvu, and an arc for each grating angle. **You need the arcs
+too**, because the pipeline works out the wavelengths from them.
+
+Put all of them in the folder of the night. A quicklook should be quick, so ask for no questions:
+
+```
+cd ..
+mkdir 20261221
+mv mbxgpP20261221*.fits 20261221/
+cd 20261221
+rusalt_claude.py --noninteractive
+```
+
+It takes about a minute. The flux calibration uses the saved standard star from the closest
+night, so [reduce one](#3-a-standard-star-observed-on-its-own) before.
+
+> `--noninteractive` always extracts the **brightest** object on the slit. If yours is not the
+> brightest, leave it out, and [choose the object](#is-it-the-right-object) yourself. The
+> wavelengths are still worked out without questions.
+
+For each arc, you see how well that went:
+
+```
+mbxgpP202612210069.fits: working out the wavelengths of this arc
+  Ne lamp: 48 lines from 6074 to 8866 A, rms 0.07 A (0.07 pixels)
+  first guess from the grating equation, changed by -0.8, -0.0 and -0.5 A at the blue end, middle and red end
+  Plots: work/SN2026ahvu/rec/arc20.00rec0069_lines.png and _slit.png
+```
+
+Dozens of lines, an rms below 0.4 pixels and changes of a few A are good. If a solution is doubtful,
+a warning says why, and it is repeated at the end.
+
+### Checking the wavelengths
+
+The first plot shows the lines that were identified:
+
+![An arc with its identified lines, and their distance from the fit](tutorial/arc_lines.png)
+
+At the top, most strong lines should have an orange mark and a wavelength. The triangles are lines
+that were measured but not used, for example because two of them are blended. At the bottom, the
+points should scatter around zero without a trend. In the grey parts there are no lines, so the
+wavelengths are less certain there.
+
+The second plot shows the slit, whose image is curved:
+
+![The curvature of the slit, and arc lines before and after the rectification](tutorial/arc_slit.png)
+
+At the right, the lines are curved in the original frame, and should be straight in the rectified
+one, on the dotted line. At the left are the curvature with its fit, and what the fit leaves: a
+few tenths of an A here.
+
+`rec/sci*_sky.png` shows the same for sky lines in the science frames. The `skylines` stage then
+[compares their wavelengths](#are-the-wavelengths-right) with the true ones, as always. Here
+they were within 0.7 A, except beyond 9200 A, and no correction was suggested. With
+`--noninteractive` the wavelengths are kept in any case. Add `--skylines suggested` to correct them
+if needed.
+
+### The result
+
+![The quicklook spectrum of SN2026ahvu](tutorial/quicklook.png)
+
+This was made without a single question. The wiggles from 8500 to 9000 A are fringes of the
+detector.
+
+**When the archive arrives**, reduce the night again as in [example 1](#1-a-target-and-its-standard-star),
+to get SALT's own calibration. The finished spectrum has the same name, so start in another folder if you want
+to keep the quicklook.
+
 ## If something goes wrong
 
 | Problem | What to do |
@@ -330,5 +404,7 @@ wavelengths. This is a good way to see how far you can trust the calibration.
 | A key does nothing in the plot | Click in the plot, and press it again |
 | The wrong object was extracted | `--stages extract+`, and see [above](#is-it-the-right-object) |
 | `No saved standard star ... has the same grating and angle` | Reduce one ([example 3](#3-a-standard-star-observed-on-its-own)), then `--stages fluxcal+` |
+| `the wavelengths from arc ... are not reliable` | Look at [its plots](#checking-the-wavelengths). If the wrong lines were identified, check that the lamp in the header (`LAMPID`) is right |
+| A quicklook frame `was skipped` | Its arc is missing. Add it, or give an arc from another night with `--wavesol` |
 | You do not remember what you answered | It is in `rusalt_claude.log` |
 | You want to start over | Delete the folder of the object in `work/`, and start with the archive again |

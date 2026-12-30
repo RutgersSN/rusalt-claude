@@ -13,6 +13,11 @@ A solution has two parts (x and y are pixels counted from 0):
 
         wavelength(x, y) = Legendre(x) + z(y) - z(y_centre)
 
+* ``zx_coef``: only in our own solutions (arcwave.py). More polynomials like z(y).
+  The first is multiplied by the position along the frame, from -1 to 1, the second
+  by its square, and they are added. SALT takes the curvature to be the same at all
+  wavelengths.
+
 Each row is then linearly interpolated onto NAXIS1 equal steps between
 ``w_min`` and ``w_max``.
 
@@ -33,6 +38,8 @@ from numpy.polynomial import legendre, polynomial
 DEFAULT_GAPS = {1: ((2034, 2157), (4184, 4301)),
                 2: ((1017, 1078), (2092, 2150)),
                 4: ((503, 541), (1043, 1077))}
+# Copies of SALT's bad pixel masks
+BAD_PIXELS = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'data', 'bpm')
 # First dead column at the red end of chip 3, for 2-pixel binning
 CHIP3_EDGE = 3167
 
@@ -133,9 +140,14 @@ def pixel_to_wave(sol, x, y, ny):
     lo, hi = min(sol['pm']), max(sol['pm'])
     wave = legendre.legval(2.0 * (np.asarray(x) - lo) / (hi - lo) - 1.0,
                            sol['w_coef'])
-    z = polynomial.polyval(np.array([y, (ny - 1) // 2], dtype=float),
-                           sol['z_coef'])
-    return wave + z[0] - z[1]
+    rows = np.array([y, (ny - 1) // 2], dtype=float)
+    z = polynomial.polyval(rows, sol['z_coef'])
+    wave = wave + z[0] - z[1]
+    along = 2.0 * np.asarray(x) / (sol['n'] - 1) - 1.0
+    for power, coef in enumerate(sol.get('zx_coef', []), 1):
+        z = polynomial.polyval(rows, coef)
+        wave = wave + along ** power * (z[0] - z[1])
+    return wave
 
 
 def output_grid(sol):
@@ -316,10 +328,15 @@ def apply_gain(data, amps):
 
 
 def replace_bad_pixels(data, header, folders):
-    """Interpolate along each row over SALT's bad pixel mask, if it is there."""
+    """Interpolate along each row over SALT's bad pixel mask.
+
+    Without one next to the data (quicklook data have none), the copy that comes with
+    the pipeline is used, if there is one for this binning.
+    """
     name = 'mRSSBpm%dx%d.fits' % binning(header)
-    for folder in folders:
-        path = os.path.join(folder, name)
+    paths = [os.path.join(folder, name) for folder in folders]
+    paths.append(os.path.join(BAD_PIXELS, name + '.gz'))
+    for path in paths:
         if os.path.exists(path):
             with fits.open(path) as hdul:
                 mask = [h.data for h in hdul if h.data is not None][0] > 0
