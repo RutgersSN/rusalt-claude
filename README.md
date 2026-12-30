@@ -130,8 +130,12 @@ rusalt_claude.py --stages extract+
 ```
 
 `extract+` is `extract` and all stages after it. `--stages extract` runs only that one,
-`--stages extract,split1d` two, and `--stages lax-extract` a range. The stages are listed
-by `rusalt_claude.py --help`.
+`--stages extract,split1d` two, and `--stages lax-extract` a range. [Stages](#stages) says
+what each one does and when to repeat it.
+
+Usually you want the `+`: each stage reads what the one before it wrote, so the finished
+spectrum only changes if the later stages run again too. To repeat `sorting`, give the
+archive or the frames again as well. What was unpacked before is used again.
 
 If several objects were reduced, you are asked which one:
 
@@ -168,16 +172,7 @@ one, give its name in `work/` or its folder with `--stdfolder`, such as
   hold the gain corrections, chip gaps and bad pixels.
 - An arc is not needed. If it is there, its spectrum is added to the extraction.
 
-The [uncertainty](#uncertainty) is in a FITS file of its own, with the same pixels as the
-spectrum, because IRAF does not open a file with an extension by its name alone. Standard
-stars have no finished spectrum; their curves are saved for other nights (see below). In
-the work folder, `sci_com.fits`
-is the combined spectrum, `final.fits` also has the telluric correction, and
-`clean.fits` is that with residuals and spikes removed (see below).
-
-Everything shown in the terminal, with your answers, is also saved in
-`rusalt_claude.log`. Later runs in the same folder are added at its
-end, each with the date and the command. Keys pressed in the plot window are not in the log.
+### Questions of `apall`
 
 The first questions of `apall` are in the terminal. Once its window is open, they are
 at the bottom of the window. Type `yes` or `no` and press Return; Return alone takes
@@ -190,22 +185,158 @@ field. An object counts as a standard if its name matches a table in
 repeat it by hand:
 `rusalt_claude.py --object LTT7987 --stages extract+ --interactive-standards`.
 
-`--noninteractive` lets `apall` extract the brightest object by itself, and reduces
-all objects without asking.
+## Stages
+
+Each stage writes to its own folder in the [work folder](#run) and leaves the earlier ones as
+they are. They run in this order. "Repeat it" says which `--stages` to give.
+
+| Stage | What it does | Writes | Asks you | Repeat it |
+| --- | --- | --- | --- | --- |
+| `sorting` | Collects the frames of the object and its arcs, all on SALT's wavelength scale, and marks the bad pixels and chip gaps. [Checks SALT's cosmic ray cleaning](#checking-salts-cosmic-ray-cleaning) | `rec/` | Only if SALT's cleaning cut into the target: use the original frame or SALT's | `sorting+`, with the archive or frames, to use another `--cosmics`, `--from-original` or `--wavesol` |
+| `skylines` | [Compares the wavelengths with sky lines](#checking-the-wavelengths-with-sky-lines) and corrects them if you want | `wav/` | Which correction, for each science frame. Not for standard stars | `skylines+`, to choose another correction |
+| `slitnormalize` | Corrects for the [light lost towards the ends of the slit](#slit-response) | `nrm/` | | `slitnormalize+`, after changing `APPLY_SLIT_RESPONSE` |
+| `background` | Fits the sky along the slit in every column, and subtracts it. The result is used to find cosmic rays, for `ds9` and for `--xsub`. The normal extraction does not use it | `bkg/` | | |
+| `lax` | Finds cosmic rays, in frames that SALT has not cleaned: those of standard stars, and originals. Others pass through unchanged | `lax/` | | `lax+`, with `--bright` if it cut into a bright target |
+| `fixpix` | Replaces the cosmic rays by interpolating over them, because `apall` cannot leave out pixels | `fix/`, and `fxb/` without the sky | | |
+| `extract` | Extracts the spectrum of the target with IRAF's `apall`, which also subtracts the sky next to the target. Adds the arc spectrum from the same rows | `x1d/`, `database/` | The [questions of `apall`](#questions-of-apall), for each science frame. For standard stars only with `--interactive-standards` | `extract+`, to change the aperture, the trace or the rows for the sky |
+| `split1d` | Splits each spectrum into its three chips (`c1`, `c2`, `c3`), from blue to red | `x1d/` | | |
+| `stdsensfunc` | Standard stars only: makes a sensitivity curve for each angle and chip, by comparing the star with its table in `data/standards/spectroscopic` | `std/` | | |
+| `fluxcal` | Calibrates the flux with the curves of the [standard star](#standard-stars-from-other-nights) at the same grating angle, and corrects for extinction. Spectra without a curve are skipped, which is printed | `flx/` | | `fluxcal+`, to use another standard star, or after reducing yours again |
+| `trim` | Cuts the pixels at the edges off each chip | `trm/` | | |
+| `speccombine` | [Matches the spectra](#matching-the-spectra-before-they-are-combined) where they overlap, combines them, works out the [uncertainty](#uncertainty) and corrects for the barycentric velocity | `sci_com.fits`, `sci_com_err.fits`, `flx/scales.dat` | | `speccombine+`, after removing the files of a bad exposure (all three chips) from `trm/` |
+| `mktelluric` | Standard stars only: makes the telluric correction, by drawing a smooth continuum across the bands | `tel/` | | |
+| `savestandard` | Standard stars only: saves `std/` and `tel/` [for other nights](#standard-stars-from-other-nights) | the `standards` folder | | `savestandard`, after editing `tel/telcor.dat` |
+| `telluric` | Shifts the standard star's telluric correction to match the target, and divides by it | `final.fits`, `final_err.fits` | | `telluric+`, after editing the telluric correction |
+| `clean` | [Removes residuals and spikes](#cleaning-the-final-spectrum), and saves the finished spectrum. Not for standard stars | `clean.fits`, `clean_err.fits`, `clean.png`, and the [finished files](#finished-files) | Which changes to make | `clean`, to choose other changes |
+
+- **Without a standard star**, a target gets no further than `x1d/`: extracted spectra, in
+  counts. The later stages say what is missing. When you have one, continue with
+  `--stages fluxcal+`.
+- **`apall` remembers your apertures.** When you repeat `extract`, it starts from those of the
+  last time, and does not look for the target again. Change them when it asks to edit the
+  apertures, or first delete the file of that frame in `database/`, such as
+  `database/apfix_sci13.25fix0061_SCI_`.
+
+## Options
+
+`rusalt_claude.py --help` lists these too.
 
 | Option | Use |
 | --- | --- |
+| **What to reduce** | |
+| the archive, a folder or frames | See [Other ways to start](#other-ways-to-start). Without it, the current folder is used |
+| `--object NAME` | Reduce only this object. Add the night if it has several work folders: `SN2026ahvu-20261109` |
+| `--stages STAGES` | `all` (the default), one stage, a list (`extract,split1d`), a range (`lax-extract`), or a stage and all after it (`extract+`). See [Stages](#stages) |
+| **Questions** | |
+| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the brightest object by itself, SALT's wavelengths and cosmic ray cleaning are kept, and `clean` makes all its changes. `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
 | `--interactive-standards` | Extract standard stars interactively too |
-| `--from-original` | Use the `mbxgpP*.fits` frames and SALT's wavelength solution, but not SALT's cosmic ray cleaning |
-| `--bright` | Gentler cosmic ray cleaning, for bright targets |
-| `--wavesol SOURCE` | Archive, product folder or `_wr.fits` frame with the wavelengths for a standard star |
-| `--object NAME` | Reduce only this object |
-| `--stdfolder FOLDER` | Use this standard star |
-| `--standards FOLDER` | Where standard stars are saved for other nights |
-| `--cosmics CHOICE` | `ask`, `salt` or `suggested`, for frames in which SALT's cleaning cut into the target |
-| `--skylines CHOICE` | `ask`, `keep`, `suggested`, `shift`, `linear` or `quadratic`, for all science frames |
-| `--clean-also PLACES` | More wavelengths to clean, such as `5461,6340-6352` (see [Cleaning](#cleaning-the-final-spectrum)) |
-| `--xsub` | Extract from the sky-subtracted image |
+| **Standard stars** | |
+| `--stdfolder FOLDER` | Use this standard star: its name in `work/`, the folder in which it was reduced, or a saved one such as `standards/20261109.900`. The default is the star reduced in the same run, or else the best saved one |
+| `--standards FOLDER` | Where standard stars are saved for other nights. The default is the closest folder called `standards` (see [below](#standard-stars-from-other-nights)) |
+| `--wavesol SOURCE` | Archive, product folder or `_wr.fits` frame with the wavelengths for a standard star. Can be repeated, for example with one frame for each setting |
+| **Cosmic rays** | |
+| `--cosmics CHOICE` | `ask`, `salt` or `suggested`, for frames in which SALT's cleaning cut into the target. See [Checking SALT's cosmic ray cleaning](#checking-salts-cosmic-ray-cleaning) |
+| `--from-original` | Use the `mbxgpP*.fits` frames and SALT's wavelength solution for all frames, but not SALT's cosmic ray cleaning. The `lax` stage cleans them instead |
+| `--bright` | Gentler limits in the `lax` stage, for bright targets. Does nothing for frames that SALT has cleaned. Standard stars always have these limits |
+| **Wavelengths, extraction and cleaning** | |
+| `--skylines CHOICE` | `ask`, `keep`, `suggested`, `shift`, `linear` or `quadratic`, for all science frames. See [Checking the wavelengths](#checking-the-wavelengths-with-sky-lines) |
+| `--xsub` | Extract from `fxb/`, where the `background` stage has already subtracted the sky, fitted along the whole slit. Rarely needed, because `apall` subtracts the sky next to the target anyway. Try it if there is too little clean sky next to the target for that. Then `clean` finds few residuals of sky lines, and the uncertainty is too small on bright ones, because both use the sky that was subtracted by `apall` |
+| `--clean-also PLACES` | More wavelengths to clean, such as `5461,6340-6352`. See [Cleaning](#cleaning-the-final-spectrum) |
+
+## Output files
+
+### Finished files
+
+These are in the folder where you started. The name has the object and the night.
+
+| File | What is in it |
+| --- | --- |
+| `SN2026ahvu-SALT-20261109.fits` | The finished spectrum: flux in erg/cm2/s/A, one value for each pixel |
+| `SN2026ahvu-SALT-20261109_err.fits` | Its [uncertainty](#uncertainty) (1 sigma), in the same units and with the same pixels. It is a separate file because IRAF does not open a file with an extension by its name alone |
+| `SN2026ahvu-SALT-20261109.dat` | Both as text, after a header line that starts with `#`: wavelength, flux, uncertainty |
+| `rusalt_claude.log` | Everything shown in the terminal, with your answers. Later runs in the same folder are added at its end, each with the date and the command. Keys pressed in the plot window are not in it |
+
+Wavelengths are in Angstroms, in air, and corrected for the barycentric velocity. In the FITS
+files the wavelength of pixel `i`, counted from 1, is `CRVAL1 + (i - 1) * CDELT1`.
+
+Standard stars have no finished spectrum. Their curves are saved
+[for other nights](#standard-stars-from-other-nights).
+
+### Header keywords
+
+The header of the finished spectrum has SALT's keywords for the target, the telescope and the
+instrument, and these:
+
+| Keyword | Meaning |
+| --- | --- |
+| `EXPTIME` | Total exposure time (s) |
+| `AIRMASS`, `JD` | Average over the exposures |
+| `MJD-OBS`, `DATE-OBS`, `UTC-OBS`, `TIME-OBS` | Average of the times at which the exposures started (UTC) |
+| `NCOMBINE` | Number of spectra that were combined: three chips for each exposure |
+| `BCV`, `HCV` | Barycentric and heliocentric velocity correction (km/s). `BCV` was applied |
+| `GJDN` | The Julian date for which these were calculated: the start of the exposure with the smallest grating angle |
+| `DOPCOR01` | Written by IRAF when it applied `BCV` |
+| `CLEANED` | Number of pixels that `clean` replaced |
+| `HISTORY` | One line for each change by `clean`, with its wavelengths and kind |
+| `ERRORS` | Only in `_err.fits`: this file is the uncertainty, not the flux |
+
+These describe one frame. In a combined spectrum they are from the exposure with the smallest
+grating angle only, so look in `x1d/` for the others:
+
+| Keyword | Meaning |
+| --- | --- |
+| `SKYWAVE` | The wavelength correction by `skylines`: `keep`, `shift`, `linear` or `quadratic` |
+| `SKYWMIN`, `SKYWMAX` | First and last wavelength at which sky lines were measured (A). Only if corrected |
+| `SKYWC0`, `SKYWC1`, `SKYWC2` | The polynomial of the offsets, highest power first. Only if corrected |
+| `SLITRESP` | Whether `slitnormalize` corrected for light lost along the slit |
+| `WAVESOLN`, `WAVEKEY` | The arc frame, and SALT's name for its wavelength solution |
+
+SALT's other keywords that change between exposures, such as `LST-OBS`, `TELALT` and `PA`, are
+also from that exposure. The science frames in `rec/` to `fxb/` have two more in their first header:
+`NIGHT`, and `CRGENTLE` if the original was used because SALT's cleaning cut into the target.
+
+### Work folder
+
+The files of one object are in `work/<object>`, such as `work/SN2026ahvu`. File names have the
+kind of frame, the grating angle, the stage and the number of SALT's frame:
+`sci13.25x1d0061c2.fits` is chip 2 of the extracted spectrum of frame 0061, at a grating angle
+of 13.25. Arcs start with `arc`.
+
+| In the work folder | Written by | What is in it |
+| --- | --- | --- |
+| `rec/` | `sorting` | The frames on SALT's wavelength scale, with extensions `SCI` (counts) and `BPM` (1 for a bad pixel) |
+| `wav/` | `skylines` | The same, with the wavelengths you chose |
+| `nrm/` | `slitnormalize` | The same, corrected for the slit response |
+| `bkg/` | `background` | Without the sky, but with its median added back. The extension `SKY` has what was subtracted |
+| `lax/` | `lax` | The same, with the cosmic rays in the extension `CRM`. In `SCI` they have a large negative value |
+| `fix/` | `fixpix` | `nrm/` with the cosmic rays replaced. This is what `extract` uses |
+| `fxb/` | `fixpix` | `bkg/` with the cosmic rays replaced. This is what `ds9` shows, and `--xsub` uses |
+| `database/` | `extract` | The apertures and traces of `apall`: `apfix_*` for spectra, `apnrm_*` for arcs |
+| `x1d/` | `extract`, `split1d` | The extracted spectra in counts, one file for each frame and one for each chip |
+| `std/` | `stdsensfunc` | Standard stars: the sensitivity curves, as text |
+| `flx/` | `fluxcal`, `speccombine` | The flux calibrated chips. `scales.dat` has the numbers by which `speccombine` divides them, in the order of the file names |
+| `trm/` | `trim` | The same, without the pixels at the edges |
+| `tel/` | `mktelluric` | Standard stars: the telluric correction `telcor.dat` (wavelength, and the fraction of light that gets through) and its uncertainty `telerr.dat` |
+| `sci_com.fits` | `speccombine` | The combined spectrum |
+| `final.fits` | `telluric` | The same, with the telluric correction |
+| `clean.fits` | `clean` | The same, with residuals and spikes removed. The finished spectrum is a copy of this one |
+| `sci_com_err.fits`, `final_err.fits`, `clean_err.fits` | the same stages | The uncertainty of each |
+
+The files in `x1d/`, `flx/` and `trm/` have five bands: 1 the optimally weighted spectrum, 2 the
+unweighted spectrum, 3 the sky, 4 the uncertainty and 5 the arc. In `flx/` and `trm/` only bands
+1 and 4 are calibrated, and the others are in counts. (In Python, which counts from 0, these are
+`data[0]` to `data[4]`.) The pipeline expects one
+aperture in each frame.
+
+### Plots
+
+All are in the work folder. Those that ask you something are also shown in a window.
+
+| Plot | Written by | What to look for |
+| --- | --- | --- |
+| `rec/sci*_cosmics.png` | `sorting` | Only if SALT's cleaning cut into the target: the spectrum before and after it, and the part of the flux that was removed |
+| `wav/sci*.png` | `skylines` | Top: do the sky lines of the frame match the true ones? Bottom: the offsets and the possible corrections. Grey is where nothing was measured, and a red cross is an outlier |
+| `clean.png` | `clean` | `final.fits` with the numbered changes. Look for real lines among them |
 
 ## Standard stars from other nights
 
@@ -382,7 +513,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 - **Flat fields:** if SALT flat-fielded the science frames (`_ff`), the standard
   needs the same flat. That is not done yet; a warning is printed.
 
-## Files
+## Source files
 
 | File | What it does |
 | --- | --- |
@@ -529,6 +660,8 @@ basis of `rusalt_claude`.
   added for a second night in the same place. Folders of versions 1.0 and 1.1 can still be
   used.
 - **A folder for each night** is recommended (see [Run](#run)).
+- **Reference tables** of all [stages](#stages), [options](#options) and
+  [output files](#output-files) are in this README, and `--help` describes each stage.
 
 ### Version 1.1 (2026 December 29)
 

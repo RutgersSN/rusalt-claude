@@ -21,7 +21,7 @@ Stages, in order, with the folder in the work folder that each one writes:
     skylines       wav/   compare the wavelengths with sky lines; correct if asked
     slitnormalize  nrm/   correct for light lost towards the ends of the slit
     background     bkg/   subtract the sky
-    lax            lax/   find cosmic rays
+    lax            lax/   find cosmic rays that SALT has not removed
     fixpix         fix/   replace cosmic rays (fxb/ is without the sky)
     extract        x1d/   extract the spectra with apall
     split1d        x1d/   split each spectrum into its three chips
@@ -88,11 +88,25 @@ extfile = os.path.join(datapath, 'site', 'suth_extinct.dat')
 # (see slitlight.py).  It only changes targets that are not in the middle.
 APPLY_SLIT_RESPONSE = True
 
-# Define the stages
-allstages = ['sorting', 'skylines', 'slitnormalize', 'background', 'lax',
-             'fixpix', 'extract', 'split1d', 'stdsensfunc', 'fluxcal', 'trim',
-             'speccombine', 'mktelluric', 'savestandard', 'telluric',
-             'clean']
+# The stages, in order, as --help describes them
+STAGES = {
+    'sorting': "collect the frames, on SALT's wavelength scale",
+    'skylines': 'compare the wavelengths with sky lines; correct if asked',
+    'slitnormalize': 'correct for light lost towards the ends of the slit',
+    'background': 'subtract the sky',
+    'lax': 'find cosmic rays that SALT has not removed',
+    'fixpix': 'replace cosmic rays',
+    'extract': 'extract the spectra with apall',
+    'split1d': 'split each spectrum into its three chips',
+    'stdsensfunc': 'make the sensitivity curves (standard stars only)',
+    'fluxcal': 'calibrate the flux with the standard star',
+    'trim': 'cut off the edges of the chips',
+    'speccombine': 'combine all exposures and chips',
+    'mktelluric': 'make the telluric correction (standard stars only)',
+    'savestandard': 'save the results for other nights (standard stars only)',
+    'telluric': 'divide out the telluric bands',
+    'clean': 'remove residuals and spikes; save the finished spectrum'}
+allstages = list(STAGES)
 
 # Warn if the scaling between spectra is less certain than this (0.05 is 5%)
 UNCERTAIN_SCALE = 0.05
@@ -1763,73 +1777,103 @@ def clean_target(places):
             '%.1f-%.1f' % (wave[p[0]] - 0.1, wave[p[-1]] + 0.1) for p in added))
 
 
-def main():
-    """Run the pipeline with the options from the command line."""
-    global interactive, interactive_standards, workdir
+def make_parser():
+    """The command line options, in the same groups as in README.md."""
     parser = argparse.ArgumentParser(
-        description='Reduce long-slit RSS SALT data. Available stages are: %s.'
-        % ', '.join(allstages))
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description='Reduce long-slit spectra from the RSS spectrograph on SALT.\n'
+        'Start in a folder for the night. README.md has more about the stages,\n'
+        'the options and the output files.',
+        epilog='stages, in order:\n' + '\n'.join(
+            '  %-13s %s' % stage for stage in STAGES.items()) +
+        '\n\nexamples:\n'
+        '  rusalt_claude.py ../2026-1-MLT-004.20261109.tar.bz2\n'
+        '  rusalt_claude.py --object SN2026ahvu --stages extract+')
     parser.add_argument(
         'input', nargs='*',
         help="SALT's .tar.bz2 archive, a folder with its product files, or "
         'mbxgpP*_wr.fits or mbxgpP*.fits frames. The default is the current '
         'folder. The files are not changed.')
-    parser.add_argument(
-        '--stages', default='all',
-        help='Stages to run: "all", one stage, a comma separated list, a range '
-        '"first-last", or "first+" for a stage and all after it.')
-    parser.add_argument(
-        '--object', default=None,
+
+    group = parser.add_argument_group('what to reduce')
+    group.add_argument(
+        '--object', default=None, metavar='NAME',
         help='Reduce only this target (as in the OBJECT keyword). Without it, if '
         'there are several, you can choose. To repeat stages, add the night if the '
         'object has several, such as SN2026ahvu-20261109.')
-    parser.add_argument(
-        '--wavesol', action='append', default=[], metavar='SOURCE',
-        help='Where to find the wavelengths for a standard star: the .tar.bz2 '
-        'archive, product folder or a _wr.fits frame of a science observation '
-        'with the same setting, from any night. Can be repeated.')
-    parser.add_argument(
-        '--stdfolder', default=None,
-        help='Folder where the standard star was reduced, or one with its std and '
-        'tel folders. The default is the star reduced in the same run, or else '
-        'the saved one from the closest night.')
-    parser.add_argument(
+    group.add_argument(
+        '--stages', default='all',
+        help='Stages to run: "all", one stage, a comma separated list, a range '
+        '"first-last", or "first+" for a stage and all after it. The default is '
+        'all. They are listed below.')
+
+    group = parser.add_argument_group('questions')
+    group.add_argument(
+        '--noninteractive', action='store_true',
+        help='Ask nothing: reduce all objects, let apall find and trace the '
+        'brightest object by itself, keep SALT\'s wavelengths and cosmic ray '
+        'cleaning unless --skylines or --cosmics is given, and make all changes of '
+        'the clean stage.')
+    group.add_argument(
+        '--interactive-standards', action='store_true',
+        help='Extract standard stars interactively too. Otherwise apall always '
+        'does them by itself.')
+
+    group = parser.add_argument_group('standard stars')
+    group.add_argument(
+        '--stdfolder', default=None, metavar='FOLDER',
+        help='Standard star to use: its name in work/, the folder where it was '
+        'reduced, or one with its std and tel folders. The default is the star '
+        'reduced in the same run, or else the best saved one.')
+    group.add_argument(
         '--standards', default=None, metavar='FOLDER',
         help='Folder in which standard stars are saved for other nights. The '
         'default is the closest folder called "standards" up to three levels '
         'above the current one, or a new one next to the current folder.')
-    parser.add_argument(
-        '--from-original', action='store_true',
-        help="Use SALT's mbxgpP*.fits frames and wavelength solution, but not "
-        'its cosmic ray cleaning.')
-    parser.add_argument(
-        '--bright', action='store_true',
-        help='Less aggressive cosmic ray removal for bright objects.')
-    parser.add_argument(
-        '--xsub', action='store_true',
-        help='Extract from the 2D background subtracted image.')
-    parser.add_argument(
+    group.add_argument(
+        '--wavesol', action='append', default=[], metavar='SOURCE',
+        help='Where to find the wavelengths for a standard star: the .tar.bz2 '
+        'archive, product folder or a _wr.fits frame of a science observation '
+        'with the same setting, from any night. Can be repeated.')
+
+    group = parser.add_argument_group('cosmic rays')
+    group.add_argument(
         '--cosmics', default=None, choices=['ask', 'salt', 'suggested'],
         help="What to do with a frame in which SALT's cosmic ray cleaning has cut "
         "into the target: ask, keep SALT's frame, or use the original as "
         'suggested. The default is to ask, or salt with --noninteractive.')
-    parser.add_argument(
+    group.add_argument(
+        '--from-original', action='store_true',
+        help="Use SALT's mbxgpP*.fits frames and wavelength solution, but not "
+        'its cosmic ray cleaning.')
+    group.add_argument(
+        '--bright', action='store_true',
+        help='Less aggressive cosmic ray removal for bright objects. It does not '
+        'affect frames that SALT has already cleaned.')
+
+    group = parser.add_argument_group('wavelengths, extraction and cleaning')
+    group.add_argument(
         '--skylines', default=None, dest='skychoice',
         choices=['ask', 'keep', 'suggested'] + list(skywave.TERMS),
         help="What the skylines stage does with the science frames' wavelengths. "
         'The default is to ask, or to keep them with --noninteractive.')
-    parser.add_argument(
+    group.add_argument(
+        '--xsub', action='store_true',
+        help='Extract from the image from which the background stage has '
+        'subtracted the sky. Rarely needed: apall subtracts the sky next to the '
+        'target anyway.')
+    group.add_argument(
         '--clean-also', default=None, metavar='PLACES',
         help='Wavelengths (A) of more spikes and dips for the clean stage, separated '
         'by commas, such as 5461,6340-6352. At a single wavelength the spike is '
         'found; a range is replaced as it is. They can also be added in the plot.')
-    parser.add_argument(
-        '--noninteractive', action='store_true',
-        help='Let apall find and trace the brightest object by itself. This is '
-        'always done for standard stars.')
-    parser.add_argument(
-        '--interactive-standards', action='store_true',
-        help='Extract standard stars interactively too.')
+    return parser
+
+
+def main():
+    """Run the pipeline with the options from the command line."""
+    global interactive, interactive_standards, workdir
+    parser = make_parser()
     args = parser.parse_args()
     try:
         places = cleaning.read_places(args.clean_also or '')
