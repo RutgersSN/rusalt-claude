@@ -278,7 +278,7 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | `slitnormalize` | Corrects for the [light lost towards the ends of the slit](#slit-response) | `nrm/` | | `slitnormalize+`, after changing `APPLY_SLIT_RESPONSE` |
 | `background` | Fits the sky along the slit in every column, and subtracts it. The result is used to find cosmic rays, for `ds9` and for `--xsub`. The normal extraction does not use it | `bkg/` | | |
 | `lax` | Finds cosmic rays, in frames that SALT has not cleaned: those of standard stars, and originals. Others pass through unchanged | `lax/` | | `lax+`, with `--bright` if it still cut into a bright target |
-| `fixpix` | Replaces the cosmic rays by interpolating over them, because `apall` cannot leave out pixels | `fix/`, and `fxb/` without the sky | | |
+| `fixpix` | Replaces the cosmic rays by interpolating over them, because `apall` cannot leave out pixels. [Restores the trace](#cosmic-rays-on-the-trace) where that, or SALT's cleaning, left values that are too low | `fix/`, and `fxb/` without the sky | | |
 | `extract` | Extracts the spectrum of the target with IRAF's `apall`, which also subtracts the sky next to the target. Adds the arc spectrum from the same rows | `x1d/`, `database/` | The [questions of `apall`](#questions-of-apall), for each science frame. For standard stars only with `--interactive-standards` | `extract+`, to change the aperture, the trace or the rows for the sky |
 | `split1d` | Splits each spectrum into its three chips (`c1`, `c2`, `c3`), from blue to red | `x1d/` | | |
 | `stdsensfunc` | Standard stars only: makes a sensitivity curve for each angle and chip, by comparing the star with its table in `data/standards/spectroscopic` | `std/` | | |
@@ -464,7 +464,7 @@ of 13.25. Arcs start with `arc`.
 | `nrm/` | `slitnormalize` | The same, corrected for the slit response |
 | `bkg/` | `background` | Without the sky, but with its median added back. The extension `SKY` has what was subtracted |
 | `lax/` | `lax` | The same, with the cosmic rays in the extension `CRM`. In `SCI` they have a large negative value |
-| `fix/` | `fixpix` | `nrm/` with the cosmic rays replaced. This is what `extract` uses |
+| `fix/` | `fixpix` | `nrm/` with the cosmic rays replaced. This is what `extract` uses. In the extension `CRM`, 1 is a cosmic ray found by `lax`, and 2 a pixel in which the trace was restored |
 | `fxb/` | `fixpix` | `bkg/` with the cosmic rays replaced. This is what `ds9` shows, and `--xsub` uses |
 | `database/` | `extract` | The apertures and traces of `apall`: `apfix_*` for spectra, `apnrm_*` for arcs, and `apstart` for where `apall` starts |
 | `x1d/` | `extract`, `split1d` | The extracted spectra in counts, one file for each frame and one for each chip |
@@ -610,6 +610,21 @@ the target.
 If the original is missing, SALT's frame is used in any case. Only a rougher count of
 flagged pixels is made then, with a warning if there are too many on the target. A frame
 that SALT also flat-fielded cannot be compared, and SALT's is used too.
+
+### Cosmic rays on the trace
+
+A few real cosmic rays hit the target itself. SALT's cleaning replaces such pixels with a
+value from their surroundings, which is far too low in the bright middle of the trace. That
+leaves a dip in the spectrum that is nearly as wide as a line, so the `clean` stage leaves it.
+
+The `fixpix` stage finds these places in the frames. Only a few rows are spoiled, so the other
+rows of the trace, and its profile at the wavelengths next to it, tell how much light there
+should be. The spoiled pixels get that value. It also removes what is left of a
+cosmic ray on the trace. The terminal and the log list the wavelengths.
+
+Lines of the target or its host galaxy are kept, even if they are only in some of the rows:
+a place is only changed if it is sharper than a line can be. Of the narrow lines that we added
+to our test frames, 0.6% were changed. The limits are at the top of `tracerepair.py`.
 
 ## Bad pixels
 
@@ -789,6 +804,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `slitlight.py` | Measures the light lost along the slit from sky lines |
 | `slitobjects.py` | Finds the objects on the slit, and [chooses the target](#is-it-the-right-object) |
 | `cosmics.py` | Checks SALT's cosmic ray cleaning |
+| `tracerepair.py` | [Restores the trace](#cosmic-rays-on-the-trace) where a cosmic ray was replaced badly |
 | `cleaning.py` | Removes residuals and spikes from the final spectrum |
 | `finalplot.py` | Plots the finished spectrum, with a summary of the observation |
 | `irafwindow.py` | Keeps PyRAF's window from ignoring the keyboard |
@@ -926,6 +942,12 @@ by Steve Crawford, et al. The `rusalt` pipeline was heavily modified and updated
 Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with 
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
+
+### After version 1.3
+
+- **Narrow dips from cosmic rays on the target are repaired** in the 2D frames, by the `fixpix`
+  stage. [They came from SALT's cleaning](#cosmic-rays-on-the-trace), and were too wide for the
+  `clean` stage. To repair an earlier reduction, repeat it from `fixpix+`.
 
 ### Version 1.3 (2026 December 30)
 

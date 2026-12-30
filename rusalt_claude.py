@@ -44,7 +44,8 @@ The other modules are inputs.py (finding the frames), saltwave.py (SALT's
 wavelength solutions), arcwave.py (our own, from arcs), wavecheck.py (comparing
 the two), skywave.py (sky lines), slitlight.py (slit response), slitobjects.py
 (warnings about other objects on the slit), cosmics.py (check of SALT's
-cosmic ray cleaning), saltcal.py (sensitivity and flux calibration), scaling.py
+cosmic ray cleaning), tracerepair.py (restoring pixels that such cleaning spoiled),
+saltcal.py (sensitivity and flux calibration), scaling.py
 (matching the spectra to combine), uncertainty.py (their uncertainty), standards.py
 (saved standard stars), cleaning.py (removing residuals and spikes), finalplot.py (the
 plot of the finished spectrum), runlog.py (the log file) and irafwindow.py (questions in
@@ -87,6 +88,7 @@ import skywave
 import slitlight
 import slitobjects
 import standards
+import tracerepair
 import uncertainty
 import wavecheck
 
@@ -1330,9 +1332,12 @@ def lax(bright=False):
 
 @in_work
 def fixpix():
-    """Interpolate over the cosmic rays that lax found.
+    """Interpolate over the cosmic rays that lax found, and restore the traces.
 
-    Writes fix/ (with the sky) and fxb/ (without the sky).
+    Writes fix/ (with the sky) and fxb/ (without the sky). Where the cleaning of a
+    cosmic ray, by SALT or by lax, has spoiled the trace of an object, the light is
+    restored from the other rows (see tracerepair.py). Those pixels are 2 in the CRM
+    extension.
     """
     for f in find_files('nrm/sci*nrm*.fits', 'No frames for fixpix.'):
         print('Replacing cosmic rays in ' + f)
@@ -1349,6 +1354,36 @@ def fixpix():
                 hdu.append(fits.ImageHDU(crmask, name='CRM'))
                 hdu.writeto(outname, overwrite=True)
             iraf.fixpix(outname + '[SCI]', outname + '[CRM]', mode='hl')
+        restore_traces(output_name(f, 'nrm', 'fix'), output_name(f, 'nrm', 'fxb'))
+
+
+def restore_traces(withsky, withoutsky):
+    """Restore the light that cosmic rays and their cleaning took from the traces.
+
+    It is found in the frame withsky, and changed by the same amount in withoutsky.
+    """
+    with fits.open(withsky, mode='update') as hdu, \
+            fits.open(withoutsky, mode='update') as other:
+        data, bad = hdu['SCI'].data, hdu['BPM'].data
+        ybin = saltwave.binning(hdu[0].header)[1]
+        rows = [row for row, _ in slitobjects.find(data, ybin)]
+        new, places = tracerepair.repair(data, bad, chip_ranges(hdu), rows, ybin)
+        if not places:
+            return
+        changed = new != data
+        other['SCI'].data[changed] += (new - data)[changed].astype(np.float32)
+        hdu['SCI'].data[changed] = new[changed]
+        for frame in (hdu, other):
+            frame['CRM'].data[changed] = 2
+        wave = skywave.wavelengths(hdu['SCI'].header, data.shape[1])
+    runlog.say('  Restored pixels that cosmic rays or their cleaning had spoiled, from '
+               'the profile of the trace:')
+    for row in rows:
+        here = sorted(wave[(first + last) // 2] for r, first, last, _ in places
+                      if r == row)
+        if here:
+            runlog.say('    row %d: near %s A' % (
+                row, ', '.join('%.0f' % value for value in here)))
 
 
 # Keywords that extract copies from the frame to its spectrum
