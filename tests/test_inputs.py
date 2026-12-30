@@ -54,7 +54,7 @@ def test_archive_is_unpacked_once_and_nothing_leaves_its_folder(archive):
     assert sorted(os.listdir('.')) == ['2026-1-X.20261109', archive]
     os.remove(os.path.join(product, 'wavelength_solutions_x.json'))
     assert inputs.unpack(archive) == product
-    assert len(os.listdir(product)) == 6
+    assert len(os.listdir(product)) == 7
 
 
 def test_broken_archive_leaves_nothing_behind(archive):
