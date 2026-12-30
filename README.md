@@ -253,7 +253,7 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | **Standard stars** | |
 | `--stdfolder FOLDER` | Use this standard star: its name in `work/`, the folder in which it was reduced, or a saved one such as `standards/20261109.900`. The default is the star reduced in the same run, or else the best saved one |
 | `--standards FOLDER` | Where standard stars are saved for other nights. The default is the closest folder called `standards` (see [below](#standard-stars-from-other-nights)) |
-| `--wavesol SOURCE` | Archive, product folder or `_wr.fits` frame with the wavelengths for a standard star. Can be repeated, for example with one frame for each setting |
+| `--wavesol SOURCE` | Where the wavelengths for a standard star are: SALT's archive of a science observation, which does not have to be unpacked or reduced, or a product folder or `_wr.fits` frame. Can be repeated, for example with one frame for each setting |
 | **Cosmic rays** | |
 | `--cosmics CHOICE` | `ask`, `salt` or `suggested`, for frames in which SALT's cleaning cut into the target. See [Checking SALT's cosmic ray cleaning](#checking-salts-cosmic-ray-cleaning) |
 | `--from-original` | Use the `mbxgpP*.fits` frames and SALT's wavelength solution for all frames, but not SALT's cosmic ray cleaning. The `lax` stage cleans them instead |
@@ -384,15 +384,16 @@ standards/20261109.900/tel/          telluric correction
   `rusalt_claude.py --object LTT7987 --stages savestandard`.
 
 To reduce a standard star from a night without science data at the same setting,
-say where the wavelengths are, with the archive, product folder or one `_wr.fits`
-frame per setting of a science observation from any night:
+say where the wavelengths are, with SALT's archive of a science observation from any
+night. It does not have to be unpacked or reduced, so you can do the standard star first:
 
 ```
 rusalt_claude.py standard.tar.bz2 --wavesol ../2026-1-MLT-004.20261109.tar.bz2
 ```
 
-The archive or product folder is best, because it has SALT's own solution and gain
-corrections. From a `_wr.fits` frame alone, the solution is worked out from the
+A product folder, or one `_wr.fits` frame for each setting, works too. The archive or
+product folder is best, because it has SALT's own solution, gain corrections and bad
+pixels. From a `_wr.fits` frame alone, the solution is worked out from the
 header and the chip gaps. For our example night this is within 1.5 A of SALT's
 everywhere and 0.3 A typically, and changes the sensitivity by up to 1%.
 
@@ -685,6 +686,8 @@ basis of `rusalt_claude`.
   [output files](#output-files) are in this README, and `--help` describes each stage.
 - **A warning if the wrong star may be extracted**: when there is more than one bright object
   on the slit, or when the extracted one is [far from the usual row](#is-it-the-right-object).
+- **`--wavesol` with an archive** now also uses its list of bad pixels, as it did with a folder.
+- **A [tutorial](TUTORIAL.md)** with three example nights.
 
 ### Version 1.1 (2026 December 29)
 

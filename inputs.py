@@ -22,8 +22,9 @@ ARCHIVE = re.compile(r'\.(tar(\.(bz2|gz|xz))?|tbz2?|tgz)$')
 FRAME = re.compile(r'(mbxg?pP\d{12})(_\w+)?\.fits$')
 # What is needed from an archive
 WANTED = re.compile(r'(mbxg?pP\d{12}(_\w+)?\.fits|mRSSBpm\w*\.fits|.*\.json)$')
-# What is needed if it is only used for its wavelength solutions
-SOLUTIONS = re.compile(r'.*\.json$')
+# What is needed if it is only used for its wavelength solutions: these, the other
+# corrections of SALT, and the bad pixels
+SOLUTIONS = re.compile(r'(mRSSBpm\w*\.fits|.*\.json)$')
 
 
 def frame_number(filename):
@@ -37,7 +38,8 @@ def unpack(archive, parent='.', solutions=False):
 
     They go to parent/<name of the archive>/product, which is returned. If that
     is there already, it is used as it is.  With solutions, only the files with
-    the wavelength solutions are copied, to <name of the archive>/wavelengths.
+    the wavelength solutions, SALT's other corrections and the bad pixels are copied, to
+    <name of the archive>/wavelengths.
     """
     name = ARCHIVE.sub('', os.path.basename(archive))
     folder = os.path.join(parent, name)
@@ -68,7 +70,7 @@ def unpack(archive, parent='.', solutions=False):
                 with tar.extractfile(member) as source, \
                         open(os.path.join(partial, parts[-1]), 'wb') as target:
                     shutil.copyfileobj(source, target)
-                count += solutions or parts[-1].endswith('.fits')
+                count += parts[-1].endswith('.json' if solutions else '.fits')
     except (tarfile.TarError, EOFError, OSError) as error:
         shutil.rmtree(partial, ignore_errors=True)
         sys.exit('Could not unpack %s: %s' % (archive, error))

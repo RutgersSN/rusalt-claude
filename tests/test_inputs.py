@@ -30,6 +30,7 @@ FILES = {'product/' + NIGHT + '0010.fits': frame('LTT7987'),
          'product/' + NIGHT + '0021_wr.fits': frame('ARC', obstype='ARC'),
          'product/' + NIGHT + '0030.fits': frame('SN 2026b', 15.125),
          'product/wavelength_solutions_x.json': b'{"solutions": {}}',
+         'product/mRSSBpm2x4.fits': b'',
          'product/plot.png': b'', 'raw/P202611090010.fits': frame('LTT7987'),
          '../../product/' + NIGHT + '0040.fits': frame('SN2026a')}
 
@@ -49,7 +50,7 @@ def test_archive_is_unpacked_once_and_nothing_leaves_its_folder(archive):
     product = inputs.unpack(archive)
     assert os.path.normpath(product) == '2026-1-X.20261109/product'
     names = os.listdir(product)
-    assert len(names) == 7 and 'plot.png' not in names
+    assert len(names) == 8 and 'plot.png' not in names
     assert sorted(os.listdir('.')) == ['2026-1-X.20261109', archive]
     os.remove(os.path.join(product, 'wavelength_solutions_x.json'))
     assert inputs.unpack(archive) == product
@@ -109,9 +110,10 @@ def test_gaps_are_found_without_the_solution():
 
 def test_only_the_solutions_are_unpacked_for_wavesol(archive):
     source, = inputs.wavelength_sources([archive])
-    assert os.listdir(source) == ['wavelength_solutions_x.json']
+    assert sorted(os.listdir(source)) == ['mRSSBpm2x4.fits',
+                                          'wavelength_solutions_x.json']
     assert source.endswith('2026-1-X.20261109/wavelengths')
     # does not count as the unpacked archive
-    assert len(os.listdir(inputs.unpack(archive))) == 7
+    assert len(os.listdir(inputs.unpack(archive))) == 8
     with pytest.raises(SystemExit):
         inputs.wavelength_sources(['nothing_there'])

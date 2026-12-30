@@ -1851,9 +1851,10 @@ def make_parser():
         'above the current one, or a new one next to the current folder.')
     group.add_argument(
         '--wavesol', action='append', default=[], metavar='SOURCE',
-        help='Where to find the wavelengths for a standard star: the .tar.bz2 '
-        'archive, product folder or a _wr.fits frame of a science observation '
-        'with the same setting, from any night. Can be repeated.')
+        help="Where to find the wavelengths for a standard star: SALT's .tar.bz2 "
+        'archive of a science observation with the same setting, from any night. It '
+        'does not have to be unpacked or reduced. A product folder or a _wr.fits '
+        'frame works too. Can be repeated.')
 
     group = parser.add_argument_group('cosmic rays')
     group.add_argument(

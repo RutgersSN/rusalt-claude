@@ -14,8 +14,8 @@ file](README.md#output-files).
 
 > **Check that you extract the right object, in every frame.** There is usually a bright star on
 > the slit too, put there on purpose to align it. The program first picks the brightest object,
-> which can be that star. It happens in example 2:
-> [how to see it and what to do](#is-it-the-right-object).
+> which can be that star:
+> [how to choose another object](#is-it-the-right-object).
 
 ## Before you start
 
@@ -141,16 +141,20 @@ Proposed changes to final.fits:
   Make these changes? yes, no, or what to edit [yes]:
 ```
 
-Check that no real narrow line is among them. To leave out a change, type its number. To add a
-spike that was missed, type its wavelength, or drag across it in the plot. For example:
+Check that no real narrow line is among them. In the plot, use the mouse:
 
-```
-  Make these changes? yes, no, or what to edit [yes]: 7, 5205-5212
-    7. 5871-5877 A  spike, left out
-   18. 5206-5211 A  added
-```
+- **To remove a spike or dip that was missed, drag across it**, from one side to the other.
+- **To leave out a change, click on it.** Click again to put it back.
+- **To zoom in**, type `+` with the cursor at the place you want to see, and `-` to zoom out.
+  The arrow keys move along the spectrum, and `r` shows all of it again.
 
-Then type `yes`. The finished spectrum is in the folder of the night:
+![Dragging across a dip, and the result](tutorial/drag.png)
+
+Top: while dragging across a dip. Bottom: the dip is replaced by the black line, and clicking on
+it now would undo that.
+
+When you are done, answer `yes` in the terminal. The finished spectrum is in the folder of the
+night:
 
 ```
 SN2026ahvu-SALT-20261109.fits        flux
@@ -182,7 +186,8 @@ and everything after it. The README says [when to repeat which stage](README.md#
 ## 2. A night with only a target
 
 On 20261103 there was no standard star. The pipeline then uses a saved one from another night,
-so **reduce a night with a standard star first**, as in example 1.
+so **reduce a standard star first**, as in example 1 or
+[example 3](#3-a-standard-star-observed-on-its-own).
 
 ```
 cd ../20261103
@@ -202,91 +207,50 @@ only extracted, in counts. After you have reduced a standard star, continue with
 
 ### Is it the right object?
 
-In three of the four frames the supernova is the brightest object on the slit. In the last one,
-at a grating angle of 21.125, the other star is slightly brighter, and it was chosen:
+`apall` first picks the brightest object on the slit. If that is the alignment star, it is usually
+the brightest in all frames of the night. The finished spectrum then looks fine, but it is of the
+wrong object. So check the first plot of `apall` for every frame:
 
-![The wrong star was chosen at the left, and the supernova at the right](tutorial/wrong_star.png)
+![The other star is chosen at the left, and the supernova at the right](tutorial/wrong_star.png)
 
-Left: the bracket is on the wrong star. Right: after the fix. The pipeline prints a warning before
-the first question if there is more than one bright object:
+The bracket marks the object that will be extracted: the other star at the left, and the supernova
+at the right, after the fix. Its row is `center`, at the bottom. With 4-pixel binning along the
+slit, the target is usually near row 500. The finding chart shows what else is on the slit. The
+pipeline also warns you if there is more than one bright object, or if the extracted one is far
+from the usual row.
 
-```
-WARNING: sci21.12fix0091.fits has 2 bright objects on the slit: row 779 (the brightest), row 507
-(84% as bright). The target is usually near row 500. Check that apall extracts the target, and
-not the alignment star.
-```
-
-This warning also appears for frames in which the right one was chosen, and the pipeline never changes the
-choice. So look at this plot for **every** frame:
-
-- **Compare the row**, which is `center` at the bottom of the plot. Your target should be at almost
-  the same row in every frame of a night. Here it was 508.7, 508.2 and 507.1, and then
-  suddenly 779.6. With 4-pixel binning along the slit, the target is usually near row 500.
-- **Know your field.** The finding chart shows which other objects are on the slit. The alignment
-  star can be on either side of the target in different frames.
-
-To fix it, in the plot:
+To choose another object, in that plot:
 
 1. Put the cursor on the wrong peak and type `d` to delete it.
 2. Put the cursor right on the peak of your target and type `m` to mark it. If no bracket appears,
-   you were too far from the peak: move closer and type `m` again.
+   move closer to the peak and type `m` again.
 3. Type `z` to fit the width to the peak, and `r` to draw the plot again. The lines for the sky
    should now be on both sides of the target, and not on another object.
 4. Type `q`, and continue as usual.
 
-**If you only notice at the end**: the pipeline repeats a warning there if the extracted object was
-far from the usual row. The spectrum then looks like this:
-
-![A combined spectrum in which one frame has the wrong star](tutorial/clean_wrong_star.png)
-
-There are steps at 7430, 7500, 8030 and 8100 A, and wild jumps near 7000 A, where the spectrum
-of the star was combined with that of the supernova. The factors that match the frames also
-stand out:
-
-```
-Each spectrum is multiplied by:
-  sci13.25trm0124c1.fits  0.602 +- 0.012
-  ...
-  sci20.00trm0094c3.fits  0.946 +- 0.020
-  sci21.12trm0091c1.fits  2.541 +- 0.006
-```
-
-A factor far from the others can also just mean clouds or a poor exposure: after the fix, this
-frame still had 1.5. So check the row before you decide.
-
-Type `no` at the cleaning, and extract again:
-
-```
-rusalt_claude.py --stages extract+
-```
-
-`apall` remembers what you chose before, so its first question is now `Recenter apertures?`.
-Press Return as before for the frames that were right, and fix the wrong one as above.
-
-**Do not use `--noninteractive` for a slit with a brighter star.** It always takes the brightest
-object. On this night that gave the wrong spectrum, with only the warnings to tell you.
+If you notice it later, extract again with `rusalt_claude.py --stages extract+`. `apall` remembers
+your earlier choice, so its first question is then `Recenter apertures?`. Do not use
+`--noninteractive` if another object is brighter, because it always takes the brightest one.
 
 ### Cleaning a fainter target
 
-There is more to clean here, and the automatic list missed five narrow features. Where two
-exposures cover the same wavelengths, only one of them has the feature, so it is not real. They
-were added by typing their wavelengths:
-
-```
-  Make these changes? yes, no, or what to edit [yes]: 4230, 4936, 5462, 5594, 5689
-   35. 4227-4232 A  added
-   36. 4933-4941 A  added
-   37. 5459-5466 A  added
-   38. 5589-5598 A  added
-   39. 5687-5695 A  added
-  Make these changes? yes, no, or what to edit [yes]: yes
-```
+There is more to clean here, and the automatic list missed five narrow features, at 4230, 4936,
+5462, 5594 and 5689 A. Where two exposures cover the same wavelengths, only one of them has the
+feature, so it is not real. We dragged across each of them, and answered `yes`:
 
 ![The spectrum and the changes that were made](tutorial/clean.png)
 
-The added ones are purple. To see whether a feature is in every exposure, compare the files of
-the single exposures in `work/SN2026ahvu/trm/`. At the end, a command is printed that adds the
-same ones again.
+The added ones are purple. To see whether a feature is in every exposure, compare the files of the
+single exposures in `work/SN2026ahvu/trm/`.
+
+**Without the mouse**, you can type in the terminal instead: a wavelength (`5461`) for the spike or
+dip there, a range (`5455-5465`), or the number of a change to leave it out. For example:
+
+```
+  Make these changes? yes, no, or what to edit [yes]: 4230, 4936, 5588-5599
+```
+
+At the end, a command is printed that adds the same changes again.
 
 You may also see this:
 
@@ -303,19 +267,26 @@ SALT also observes standard stars for everyone, in a program of their own. You t
 the original frames, such as `mbxgpP202612070034.fits`, without wavelengths. Here they are of
 EG21, at the same four angles.
 
-Put the frames in a folder for their night. The wavelengths come from a science night with the
-same grating, angles and binning. `--wavesol` says where that is:
+Put the frames in a folder for their night. The wavelengths come from a science night with the same
+grating, angles and binning. Give SALT's archive of that night with `--wavesol`:
 
 ```
 cd ..
 mkdir 20261207
 mv mbxgpP20261207*.fits 20261207/
 cd 20261207
-rusalt_claude.py --wavesol ../20261109/2026-1-MLT-004.20261109
+rusalt_claude.py --wavesol ../2026-1-MLT-004.20261109.tar.bz2
 ```
 
-This is the folder that was unpacked in example 1. The archive itself works too, but then only
-the wavelengths are taken from it, and not the list of bad pixels.
+**You do not need to unpack or reduce that archive before**, so you can do your standard stars
+first. Only the wavelengths, SALT's other corrections and the list of bad pixels are taken from it.
+
+If you have unpacked it already, as in example 1, you can give that folder instead, with the same
+result:
+
+```
+rusalt_claude.py --wavesol ../20261109/2026-1-MLT-004.20261109
+```
 
 It takes about a minute, and there are no questions. **These messages are normal here:**
 
@@ -355,6 +326,5 @@ wavelengths. This is a good way to see how far you can trust the calibration.
 | A key does nothing in the plot | Click in the plot, and press it again |
 | The wrong object was extracted | `--stages extract+`, and see [above](#is-it-the-right-object) |
 | `No saved standard star ... has the same grating and angle` | Reduce one ([example 3](#3-a-standard-star-observed-on-its-own)), then `--stages fluxcal+` |
-| The finished spectrum has steps | One frame may have another object, or another standard star is needed. Look at the factors in the log |
 | You do not remember what you answered | It is in `rusalt_claude.log` |
 | You want to start over | Delete the folder of the object in `work/`, and start with the archive again |
