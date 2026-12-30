@@ -16,10 +16,10 @@ There are two versions, with the same pipeline. Choose one:
 | Works on | Linux, and Macs with Intel or Apple Silicon | Macs with Apple Silicon only (M1 or later) |
 | IRAF, xgterm, RVSAO, SNID | built on your computer | already built |
 | C compiler | needed | not needed |
-| Download | [rusalt_claude_1.1_source.zip][source] | [rusalt_claude_1.1_binary_apple_silicon.zip][binary] |
+| Download | [rusalt_claude-1.1-source.zip][source] | [rusalt_claude-1.1-binary-apple-silicon.zip][binary] |
 
-[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.1/rusalt_claude_1.1_source.zip
-[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.1/rusalt_claude_1.1_binary_apple_silicon.zip
+[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.1/rusalt_claude-1.1-source.zip
+[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.1/rusalt_claude-1.1-binary-apple-silicon.zip
 
 `git clone https://github.com/RutgersSN/rusalt-claude` gives the source version too.
 
