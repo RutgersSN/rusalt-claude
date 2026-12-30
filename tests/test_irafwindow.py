@@ -63,3 +63,10 @@ def test_plot_keeps_the_keyboard(monkeypatch, in_front, seconds, focus, typing, 
     window.waiting_since = irafwindow.time.monotonic() - seconds
     irafwindow.keep_keyboard(window, window.waiting_since)
     assert window.taken == taken
+
+
+@pytest.mark.parametrize('x, y, inside', [
+    (0.5, 0.5, True), (0.1, 0.9, True),
+    (0, 0.4, False), (1, 0.4, False), (0.4, 0, False), (0.4, 1, False)])
+def test_pointer_is_not_moved_to_the_edge(x, y, inside):
+    assert irafwindow.in_plot(x, y) == inside

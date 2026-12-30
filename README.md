@@ -861,6 +861,9 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   accept the terms of Anaconda's own channel, or stops there.
 - **The rms of the wavelengths, in A, is on their plots**: for SALT's solution and ours, and for
   each correction with the sky lines.
+- **The mouse pointer is no longer pulled out of the plot window** of `apall`. This happened
+  after a zoom that left the aperture outside the plot, and again each time the window came
+  to the front, so that clicks missed it.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 
