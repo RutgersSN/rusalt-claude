@@ -657,6 +657,8 @@ def plot_sky(filename, title, sol, original, rectified):
     figure, axes = plt.subplots(2, len(chosen), layout='constrained', squeeze=False,
                                 figsize=(1.5 + 3 * len(chosen), 10))
     _cutouts(axes, original, rectified, sol, chosen)
-    figure.suptitle(title, x=0.01, ha='left', color=INK)
+    figure.suptitle('%s\nArc solution: rms %.2f A in the middle of the slit%s' % (
+        title, sol['w_rms'], ', %.2f A along it' % sol['z_rms']
+        if np.isfinite(sol['z_rms']) else ''), x=0.01, ha='left', color=INK)
     skywave.finish_plot(figure, filename)
     return True

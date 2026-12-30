@@ -215,6 +215,12 @@ def residuals(points, correction):
     return points[:, 1] - offset_at(correction, points[:, 0])
 
 
+def rms_after(points, correction=None):
+    """The rms (A) of the measured offsets, before or after a correction."""
+    left = points[:, 1] if correction is None else residuals(points, correction)
+    return np.sqrt(np.mean(left ** 2))
+
+
 def suggest(points):
     """Keep SALT's scale if it is within 0.1 of a line width.
 
@@ -289,7 +295,8 @@ def table(points, bad):
     """
     used = points[~bad]
     kinds = [k for k in TERMS if fit(used, k) is not None]
-    left = [residuals(points, fit(used, k)) for k in kinds]
+    fits = [fit(used, k) for k in kinds]
+    left = [residuals(points, correction) for correction in fits]
     # everything is in Angstroms, also the rms
     row = '  %14s  %-15s  %-14s '
     lines = [row % ('wavelength (A)', '  offset (A)', 'left after (A)') +
@@ -298,8 +305,8 @@ def table(points, bad):
         lines.append(row % ('%.0f' % wave, '%+6.2f +- %.2f' % (offset, error), '') +
                      ' '.join('%+9.2f' % r[i] for r in left) +
                      ('   outlier, ignored' if bad[i] else ''))
-    lines.append(row % ('rms (A)', '%6.2f' % np.sqrt(np.mean(used[:, 1] ** 2)), '') +
-                 ' '.join('%9.2f' % np.sqrt(np.mean(r[~bad] ** 2)) for r in left))
+    lines.append(row % ('rms (A)', '%6.2f' % rms_after(used), '') +
+                 ' '.join('%9.2f' % rms_after(used, correction) for correction in fits))
     return lines
 
 
@@ -435,9 +442,11 @@ def plot(filename, title, wave, sky, good, points, bad):
             correction = fit(points, kind)
             if correction is not None:
                 bottom.plot(wave, offset_at(correction, wave), styles[kind],
-                            color=colours[kind], lw=2, label=kind)
+                            color=colours[kind], lw=2, label='%s: leaves rms %.2f A' % (
+                                kind, rms_after(points, correction)))
         bottom.errorbar(points[:, 0], points[:, 1], points[:, 2], fmt='o',
-                        color=ink, ms=6, lw=1, label='measured')
+                        color=ink, ms=6, lw=1,
+                        label='measured: rms %.2f A' % rms_after(points))
         if len(ignored):
             bottom.errorbar(ignored[:, 0], ignored[:, 1], ignored[:, 2],
                             fmt='X', color='#c62828', mec='white', ms=11, lw=1,

@@ -414,11 +414,11 @@ All are in the work folder. Those that ask you something are also shown in a win
 | Plot | Written by | What to look for |
 | --- | --- | --- |
 | `rec/arc*_lines.png` | `sorting` | If there is an arc, for [our own wavelengths](#quicklook-data-wavelengths-from-the-arcs). Top: the arc, with the lines that were identified. Are the strong ones? Bottom: how far they are from the fit. That should have no trend. Grey is beyond the last line, where the wavelengths are less certain |
-| `rec/arc*_slit.png` | `sorting` | The same arc along the slit. Left: the curvature of its lines with the fit, and what the fit leaves. Right: three lines in 2D, in the original and the rectified frame, where they should be straight and on the dotted line |
+| `rec/arc*_slit.png` | `sorting` | The same arc along the slit. Left: the curvature of its lines with the fit, and what the fit leaves. Right: three lines in 2D, in the original and the rectified frame, where they should be straight and on the dotted line. Each plot of an arc gives the rms of the lines from the fit, in A |
 | `rec/sci*_sky.png` | `sorting` | Only for quicklook data. The same for sky lines in the science frame. They should be straight, but can be a little off the dotted line, because the spectrograph bends between the frame and its arc |
-| `rec/sci*_waves.png` | `sorting` | [SALT's wavelengths and our own](#salts-wavelengths-or-our-own). Ours, in blue, should be closer to zero for the lines of the arc (top, and along the slit at the lower left) and for the sky lines (lower right) |
+| `rec/sci*_waves.png` | `sorting` | [SALT's wavelengths and our own](#salts-wavelengths-or-our-own). Ours, in blue, should be closer to zero for the lines of the arc (top, and along the slit at the lower left) and for the sky lines (lower right). The rms of both, in A, are of the same lines |
 | `rec/sci*_cosmics.png` | `sorting` | Only if SALT's cleaning cut into the target: the spectrum before and after it, and the part of the flux that was removed |
-| `wav/sci*.png` | `skylines` | Top: do the sky lines of the frame match the true ones? Bottom: the offsets and the possible corrections. Grey is where nothing was measured, and a red cross is an outlier |
+| `wav/sci*.png` | `skylines` | Top: do the sky lines of the frame match the true ones? Bottom: the offsets and the possible corrections. Grey is where nothing was measured, and a red cross is an outlier. The legend gives the rms of the offsets, in A, and what each correction would leave |
 | `clean.png` | `clean` | `final.fits` with the numbered changes. Look for real lines among them |
 
 ## Standard stars from other nights
@@ -857,6 +857,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   if you [traced that star](#a-faint-target-trace-the-alignment-star).
 - **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
   finished reductions. `install.sh` adds the command to the environment.
+- **The rms of the wavelengths, in A, is on their plots**: for SALT's solution and ours, and for
+  each correction with the sky lines.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 
