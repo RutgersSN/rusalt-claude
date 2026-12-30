@@ -174,7 +174,7 @@ list, and `--yes` does not ask. Give folders to clean up several nights:
 | Deleted | Kept |
 | --- | --- |
 | The 2D frames in `rec/`, `wav/`, `nrm/`, `bkg/`, `lax/`, `fix/` and `fxb/` | The finished spectra, the log and the plots |
-| SALT's files that were unpacked from an archive, if the archive is found and has all of them with the same size | The other files in the work folder: `x1d/`, `flx/`, `trm/`, `std/`, `tel/`, `database/` and the combined spectra |
+| SALT's files that were unpacked from an archive | The other files in the work folder: `x1d/`, `flx/`, `trm/`, `std/`, `tel/`, `database/` and the combined spectra |
 | | The archive itself, and frames that you put in the folder yourself |
 | | Objects without extracted spectra of all frames |
 
@@ -182,8 +182,7 @@ list, and `--yes` does not ask. Give folders to clean up several nights:
   later), with the same result. For these, a header without an image stays in `rec/` for each
   science frame.
 - **For earlier stages, start with the archive again.** The apertures are still remembered.
-- The archive is looked for where it was when you reduced the night, in the folder of the night,
-  and up to three folders above it.
+- **Keep the archive.** `cleanup2d.py` does not check that you still have it.
 
 ### Other ways to start
 

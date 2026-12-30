@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """cleanup2d: free the disk space of finished reductions.
 
-Deletes the 2D frames that rusalt_claude.py made, and SALT's frames that it unpacked,
-if the archive is still there with the same files in it.  Everything small stays: the
-finished spectra, the extracted ones, apertures, standard star curves, plots and the log.
+Deletes the 2D frames that rusalt_claude.py made, and SALT's files that it unpacked. It does
+not check that you still have the archive.  Everything small stays: the finished spectra,
+the extracted ones, apertures, standard star curves, plots and the log.
 
 Of the science frames in rec/ the headers are kept, because the later stages read
 them. So everything from stdsensfunc or fluxcal on can still be repeated, with the same
@@ -14,9 +14,7 @@ Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (A
 import argparse
 import os
 import re
-import shlex
 import sys
-import tarfile
 import time
 from glob import escape, glob
 
@@ -88,45 +86,8 @@ def keep_header(path):
     os.replace(path + '.partial', path)
 
 
-def logged_archives(top):
-    """The archives in the commands in the log, as full paths."""
-    try:
-        with open(os.path.join(top, runlog.NAME), encoding='utf-8',
-                  errors='replace') as log:
-            text = log.read()
-    except OSError:
-        return []
-    found = []
-    for command, folder in re.findall(r'^={70}\n.*\n(.*)\nin (.*)$', text, re.M):
-        try:
-            words = shlex.split(command)
-        except ValueError:
-            continue
-        found += [os.path.join(folder, word) for word in words
-                  if inputs.ARCHIVE.search(word)]
-    return found
-
-
-def find_archive(top, name):
-    """SALT's archive that was unpacked to the folder name, or None.
-
-    It is looked for in the log, in the folder of the night and up to three above it.
-    """
-    places = [os.path.abspath(top)]
-    for _ in range(3):
-        places.append(os.path.dirname(places[-1]))
-    near = [path for place in places
-            for path in sorted(glob(os.path.join(escape(place), escape(name) + '.t*')))]
-    for path in logged_archives(top) + near:
-        base = os.path.basename(path)
-        if inputs.ARCHIVE.search(base) and inputs.ARCHIVE.sub('', base) == name and \
-                os.path.isfile(path):
-            return os.path.normpath(path)
-    return None
-
-
 def unpacked(top):
-    """The folders with SALT's files, as {folder: (its files, archive or None)}."""
+    """The folders with SALT's files, as {folder: its files}."""
     found = {}
     for kind in ('product', 'wavelengths'):
         for folder in sorted(glob(os.path.join(escape(top), '*', kind))):
@@ -134,25 +95,8 @@ def unpacked(top):
             files = [os.path.join(folder, name) for name in sorted(os.listdir(folder))
                      if inputs.WANTED.match(name)]
             if files:
-                name = os.path.basename(os.path.dirname(folder))
-                found[folder] = files, find_archive(top, name)
+                found[folder] = files
     return found
-
-
-def in_archive(archive, files):
-    """Whether all files are in the archive's product/ folder, with the same size."""
-    sizes = {}
-    try:
-        with tarfile.open(archive, 'r|*') as tar:
-            for member in tar:
-                parts = member.name.split('/')
-                if member.isfile() and 'product' in parts[:-1]:
-                    sizes[parts[-1]] = member.size
-    except (tarfile.TarError, EOFError, OSError) as error:
-        runlog.say('  Could not read %s: %s' % (archive, error))
-        return False
-    return all(sizes.get(os.path.basename(path)) == os.path.getsize(path)
-               for path in files)
 
 
 def remove(files):
@@ -176,9 +120,9 @@ def note(top, text):
 def plan(top):
     """List what can go from the folder of a night, and what stays.
 
-    Returns {work folder: 2D frames} and {folder: (files, archive)}.
+    Returns {work folder: 2D frames} and {folder: SALT's files}.
     """
-    works, products = {}, {}
+    works, products = {}, unpacked(top)
     print('\n%s:' % os.path.abspath(top))
     row = '  %-9s %9s  %s'
     for work in work_folders(top):
@@ -197,15 +141,8 @@ def plan(top):
             works[work] = frames
             print(row % ('delete', size_text(total(frames)),
                          '%d 2D frames in %s' % (len(frames), work)))
-    for folder, (files, archive) in unpacked(top).items():
-        if archive:
-            products[folder] = files, archive
-            print(row % ('delete', size_text(total(files)),
-                         "SALT's files in " + folder))
-            print('      if they are all in ' + archive)
-        else:
-            print(row % ('KEEP', size_text(total(files)), "SALT's files in " + folder))
-            print('      their archive was not found')
+    for folder, files in products.items():
+        print(row % ('delete', size_text(total(files)), "SALT's files in " + folder))
     loose = glob(os.path.join(escape(top), 'mbx*pP*.fits'))
     if loose:
         print(row % ('KEEP', size_text(total(loose)),
@@ -230,20 +167,14 @@ def clean_up(top, works, products):
         print('Deleted the 2D frames in %s' % work)
         note(top, 'deleted the 2D frames in %s (%s)' % (work, size_text(size)))
         freed += size
-    for folder, (files, archive) in products.items():
-        print('Checking that %s has them all (this can take a minute)' % archive,
-              flush=True)
-        if not in_archive(archive, files):
-            runlog.say('KEPT %s: not all of its files are in the archive' % folder)
-            continue
+    for folder, files in products.items():
         size = total(files)
         remove(files)
         parent = os.path.dirname(folder)
         if not os.listdir(parent):
             os.rmdir(parent)
         print("Deleted SALT's files in %s" % folder)
-        note(top, "deleted SALT's files in %s (%s), which are in %s" % (
-            folder, size_text(size), archive))
+        note(top, "deleted SALT's files in %s (%s)" % (folder, size_text(size)))
         freed += size
     return freed
 
@@ -254,8 +185,8 @@ def make_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description='Delete the 2D frames of finished reductions, which take up '
         'nearly all the space.\n\n'
-        "Also deletes SALT's files that the pipeline unpacked, if the archive is still\n"
-        'there and has them all. Spectra, apertures, standard stars, plots and logs are\n'
+        "Also deletes SALT's files that the pipeline unpacked, without checking that you\n"
+        'still have the archive. Spectra, apertures, standard stars, plots and logs are\n'
         'kept. Objects that are not extracted yet are left alone. The list is shown\n'
         'first, and nothing is deleted until you type yes.',
         epilog='examples:\n  cleanup2d.py\n  cleanup2d.py 20261103 20261109\n'
@@ -282,7 +213,7 @@ def main():
             plans[top] = plan(top)
     size = sum(total(frames) for works, _ in plans.values() for frames in works.values())
     size += sum(total(files) for _, products in plans.values()
-                for files, _ in products.values())
+                for files in products.values())
     if not size:
         return
     print('\nIn total: ' + size_text(size))

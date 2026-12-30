@@ -2,7 +2,6 @@
 """Deleting the 2D frames of finished reductions. Needs no IRAF."""
 import os
 import sys
-import tarfile
 
 import numpy as np
 import pytest
@@ -18,7 +17,7 @@ NAME = '2026-1-MLT-004.20261109'
 
 @pytest.fixture
 def night(tmp_path, monkeypatch):
-    """A folder with a finished reduction, and SALT's files with their archive."""
+    """A folder with a finished reduction, and SALT's files next to an archive."""
     folder = tmp_path / '20261109'
     folder.mkdir()
     monkeypatch.chdir(folder)
@@ -38,8 +37,7 @@ def night(tmp_path, monkeypatch):
     write('work/SN/final.fits')
     write(NAME + '/product/mbxgpP202611090061.fits')
     write(NAME + '/product/a.json')
-    with tarfile.open('../%s.tar.bz2' % NAME, 'w:bz2') as tar:
-        tar.add(NAME + '/product', '2026/product')
+    write('../%s.tar.bz2' % NAME)
     return folder
 
 
@@ -123,26 +121,11 @@ def test_files_of_the_user_are_kept(night, monkeypatch):
     assert files() == sorted(KEPT + mine)
 
 
-@pytest.mark.parametrize('change', [
-    lambda: os.remove('../%s.tar.bz2' % NAME),
-    lambda: write('../%s.tar.bz2' % NAME, 'damaged'),
-    lambda: write(NAME + '/product/mbxgpP202611090061.fits', 'other size'),
-    lambda: write(NAME + '/product/mbxgpP202611090099.fits')])
-def test_salts_files_stay_if_they_are_not_in_the_archive(night, monkeypatch, change):
-    change()
-    before = [f for f in files() if f.startswith(NAME)]
-    cleanup(monkeypatch)
-    assert [f for f in files() if f.startswith(NAME)] == before
-
-
-def test_the_archive_is_found_from_the_log(night, monkeypatch, tmp_path):
-    away = tmp_path / 'some where'
-    away.mkdir()
-    os.rename('../%s.tar.bz2' % NAME, away / (NAME + '.tar.bz2'))
-    write('rusalt_claude.log', "\n%s\n2026-11-10 01:02:03 EST\nrusalt_claude.py "
-          "'../some where/%s.tar.bz2' --noninteractive\nin %s\n\n" % (
-              '=' * 70, NAME, night))
+def test_salts_files_go_without_a_check_of_the_archive(night, monkeypatch):
+    os.remove('../%s.tar.bz2' % NAME)
+    write(NAME + '/product/mbxgpP202611090099.fits')
+    write('rusalt_claude.log')
     cleanup(monkeypatch)
     assert files() == sorted(KEPT + ['rusalt_claude.log'])
     with open('rusalt_claude.log') as log:
-        assert 'cleanup2d: deleted' in log.read()
+        assert "cleanup2d: deleted SALT's files" in log.read()
