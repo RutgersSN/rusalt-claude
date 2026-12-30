@@ -2120,7 +2120,7 @@ def make_parser():
         '--skylines', default=None, dest='skychoice',
         choices=['ask', 'keep', 'suggested'] + list(skywave.TERMS),
         help="What the skylines stage does with the science frames' wavelengths. "
-        'The default is to ask, or to keep them with --noninteractive.')
+        'The default is to ask, or suggested with --noninteractive.')
     group.add_argument(
         '--xsub', action='store_true',
         help='Extract from the image from which the background stage has '
@@ -2172,7 +2172,7 @@ def main():
         savedfolder=args.standards, paths=paths or ['.'],
         objname=args.object, wavesources=args.wavesol, brightstar=args.bright,
         xsub=args.xsub, fromoriginal=args.from_original,
-        skychoice=args.skychoice or ('ask' if interactive else 'keep'),
+        skychoice=args.skychoice or ('ask' if interactive else 'suggested'),
         cosmicchoice=args.cosmics or ('ask' if interactive else 'suggested'),
         wavechoice=args.wavelengths or ('ask' if interactive else 'suggested'),
         places=places)

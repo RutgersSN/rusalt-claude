@@ -304,7 +304,7 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | `--object NAME` | Reduce only this object. Add the night if it has several work folders: `SN2026ahvu-20261109` |
 | `--stages STAGES` | `all` (the default), one stage, a list (`extract,split1d`), a range (`lax-extract`), or a stage and all after it (`extract+`). See [Stages](#stages) |
 | **Questions** | |
-| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the object nearest row 500 by itself ([check that it is the target](#is-it-the-right-object)), [our own wavelengths](#salts-wavelengths-or-our-own) are used if they are reliable and not corrected with sky lines, the original of a frame is used if [SALT's cosmic ray cleaning cut into the target](#checking-salts-cosmic-ray-cleaning), and `clean` makes all its changes. `--wavelengths`, `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
+| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the object nearest row 500 by itself ([check that it is the target](#is-it-the-right-object)), [our own wavelengths](#salts-wavelengths-or-our-own) are used if they are reliable, [the correction with sky lines](#checking-the-wavelengths-with-sky-lines) that is suggested is made, the original of a frame is used if [SALT's cosmic ray cleaning cut into the target](#checking-salts-cosmic-ray-cleaning), and `clean` makes all its changes. `--wavelengths`, `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
 | `--interactive-standards` | Extract standard stars interactively too |
 | **Standard stars** | |
 | `--stdfolder FOLDER` | Use this standard star: its name in `work/`, the folder in which it was reduced, or a saved one such as `standards/20261109.900`. The default is the star reduced in the same run, or else the best saved one |
@@ -570,7 +570,7 @@ otherwise `shift`, or `linear` if that is clearly better. It never suggests
 `quadratic`, but you can choose it if the plot shows a clear bend.
 
 Press Return to accept the suggestion. The choice can also be given with
-`--skylines`; with `--noninteractive` the default is `keep`, whatever is suggested.
+`--skylines`; with `--noninteractive` the default is `suggested`.
 
 - **Strong outliers are ignored.** A piece is one if it is more than 5 times the
   scatter, and more than a tenth of a line width, away from a smooth curve through
@@ -868,7 +868,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
 - **`linear` is suggested for the sky lines** whenever [6 or more pieces](#checking-the-wavelengths-with-sky-lines)
   could be measured. Before, it was `keep` if the offsets were below about 0.6 A, and sometimes
   `quadratic`. If you accept it, the wavelengths of such frames change, by up to
-  0.8 A in our test data. With `--noninteractive` nothing changes: they are still kept.
+  0.8 A in our test data. `--noninteractive` now also uses the
+  suggestion. Before, it always kept the wavelengths; `--skylines keep` still does.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 

@@ -212,6 +212,7 @@ def test_default_for_cosmic_rays(monkeypatch, options, choice):
                                       *options])
     rusalt_claude.main()
     assert given['cosmicchoice'] == choice
+    assert given['skychoice'] == ('suggested' if options else 'ask')
 
 
 def test_no_sky_lines_keeps_the_wavelengths():

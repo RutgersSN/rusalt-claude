@@ -421,8 +421,8 @@ few tenths of an A here.
 `rec/sci*_sky.png` shows the same for sky lines in the science frames. The `skylines` stage then
 [compares their wavelengths](#are-the-wavelengths-right) with the true ones, as always. Here
 they were within 0.7 A, except beyond 9200 A. `linear` is suggested for the two red frames, and
-`keep` for the two blue ones, which have too few sky lines. With `--noninteractive` the
-wavelengths are kept in any case. Add `--skylines suggested` to correct them.
+`keep` for the two blue ones, which have too few sky lines. `--noninteractive` does what is
+suggested. Add `--skylines keep` to leave the wavelengths as they are.
 
 ### The result
 
