@@ -165,10 +165,10 @@ defects that were found are listed and shown, with numbers:
 
 ```
 Proposed changes to final.fits:
-    1. 3952-3958 A  spike
-    2. 4134-4138 A  spike
+    1. 4133-4139 A  spike
+    2. 6859-6956 A  telluric
     ...
-   17. 9308-9317 A  sky line
+    8. 9305-9317 A  sky line
   Make these changes? yes, no, or what to edit [yes]:
 ```
 
@@ -281,20 +281,23 @@ If your target is too faint to be traced, for example on top of a bright galaxy,
 
 ### Cleaning a fainter target
 
-There is more to clean here, and the automatic list missed five narrow features, at 4230, 4936,
-5462, 5594 and 5689 A. Where two exposures cover the same wavelengths, only one of them has the
-feature, so it is not real. We dragged across each of them, and answered `yes`:
+There is more to clean here. Cosmic rays that hit the target left several narrow dips, for example at
+4936 and 5594 A. The pipeline [repairs those in the frames](README.md#cosmic-rays-on-the-trace), and
+lists them when it does, so they are no longer in the spectrum.
+
+The automatic list missed two residuals of sky lines, at 6572 and 6607 A. We dragged across each of
+them, and answered `yes`:
 
 ![The spectrum and the changes that were made](tutorial/clean.png)
 
 The added ones are purple. To see whether a feature is in every exposure, compare the files of the
 single exposures in `work/SN2026ahvu/trm/`.
 
-**Without the mouse**, you can type in the terminal instead: a wavelength (`5461`) for the spike or
-dip there, a range (`5455-5465`), or the number of a change to leave it out. For example:
+**Without the mouse**, you can type in the terminal instead: a wavelength (`6607`) for the spike or
+dip there, a range (`6602-6612`), or the number of a change to leave it out. For example:
 
 ```
-  Make these changes? yes, no, or what to edit [yes]: 4230, 4936, 5588-5599
+  Make these changes? yes, no, or what to edit [yes]: 6566-6577, 6602-6612
 ```
 
 At the end, a command is printed that adds the same changes again.
