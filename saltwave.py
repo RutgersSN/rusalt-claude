@@ -41,7 +41,7 @@ DEFAULT_GAPS = {1: ((2034, 2157), (4184, 4301)),
 # Copies of SALT's bad pixel masks
 BAD_PIXELS = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'data', 'bpm')
 # Our additions to them, and the rows of the frames that these were measured in
-EXTRA_BAD = os.path.join(BAD_PIXELS, 'extra2x4.txt')
+EXTRA_BAD = os.path.join(BAD_PIXELS, 'bad_pixels_missed_by_SALT_2x4.txt')
 EXTRA_ROWS = 1026
 # First dead column at the red end of chip 3, for 2-pixel binning
 CHIP3_EDGE = 3167
