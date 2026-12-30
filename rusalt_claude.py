@@ -143,7 +143,7 @@ iraf = None
 
 def warn(message):
     """Print a warning now, and again at the end of the run."""
-    print('WARNING: ' + message)
+    runlog.say('WARNING: ' + message)
     warnings.append(message)
 
 
@@ -168,7 +168,7 @@ def find_files(pattern, missing):
     """The files that match pattern, in order, with a warning if there are none."""
     files = sorted(glob(pattern))
     if not files:
-        print('WARNING: ' + missing)
+        runlog.say('WARNING: ' + missing)
     return files
 
 
@@ -196,8 +196,8 @@ def load_modules():
                 os.environ['iraf'] = folder
                 break
         else:
-            sys.exit('IRAF was not found. Set the environment variable "iraf" '
-                     'to its folder, ending in a slash.')
+            runlog.stop('IRAF was not found. Set the environment variable "iraf" '
+                        'to its folder, ending in a slash.')
     # Loading PyRAF runs the user's login.cl, which can end with a cd to the home
     # folder (IRAF 2.18 for macOS does), so go back to where we were
     here = os.getcwd()
@@ -283,7 +283,7 @@ def ds9display(filename):
         else:
             print('ds9 was not found, so the image is not displayed')
     except (OSError, subprocess.SubprocessError) as error:
-        print('Could not display the image in ds9: %s' % error)
+        runlog.say('Could not display the image in ds9: %s' % error)
     return None
 
 
@@ -322,7 +322,7 @@ def choose_stages(dostages):
         stages = [dostages]
     for stage in stages:
         if stage not in allstages:
-            sys.exit('"%s" is not a stage. The stages are: %s' % (
+            runlog.stop('"%s" is not a stage. The stages are: %s' % (
                 stage, ', '.join(allstages)))
     return stages
 
@@ -358,9 +358,9 @@ def find_work(objname=None):
         return 'work'
     matches = matching_work(objname)
     if not matches:
-        sys.exit('There is no reduction%s in %s. Start with the archive, folder or '
-                 'frames from SALT.' % (
-                     ' of ' + objname if objname else '', os.path.abspath('work')))
+        runlog.stop('There is no reduction%s in %s. Start with the archive, folder or '
+                    'frames from SALT.' % (
+                        ' of ' + objname if objname else '', os.path.abspath('work')))
     found = sorted(matches)
     if len(found) > 1:
         print('There is more than one reduction here:')
@@ -414,8 +414,8 @@ def choose_standard(stdsfolder, savedfolder):
         nights.append(saltwave.night_of(header))
     found, missing = standards.best(savedfolder, settings, min(nights))
     if found is None:
-        print('No saved standard star in %s has the same grating and angle' %
-              savedfolder)
+        runlog.say('No saved standard star in %s has the same grating and angle' %
+                   savedfolder)
         return workdir
     print('Using the saved standard star ' + found)
     for grating, angle in sorted(missing):
@@ -464,7 +464,7 @@ def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname
         else:
             globals()[stage]()
     for warning in warnings:
-        print('\nWARNING: ' + warning)
+        runlog.say('\nWARNING: ' + warning)
 
 
 def run_targets(targets, args, paths):
@@ -523,14 +523,14 @@ def run_targets(targets, args, paths):
             if saved is not None:
                 print('# Standard star: %s, saved earlier' % saved)
                 for angle in sorted(lacking):
-                    print('# WARNING: it has no curve for %s at grating angle '
-                          '%s' % angle)
+                    runlog.say('# WARNING: it has no curve for %s at grating angle '
+                               '%s' % angle)
                 command += ['--stdfolder', saved]
             elif star is None:
-                print('# WARNING: no standard star was observed with the same '
-                      'gratings and angles,\n# and there is none in %s.\n# '
-                      'Reduce one, or give its folder with --stdfolder, to '
-                      'calibrate the flux.' % savedfolder)
+                runlog.say('# WARNING: no standard star was observed with the same '
+                           'gratings and angles, and there is none in %s. '
+                           'Reduce one, or give its folder with --stdfolder, to '
+                           'calibrate the flux.' % savedfolder)
             elif results.get(star, 'done') != 'done':
                 print('# Skipped, because its standard star %s failed' % star)
                 results[name] = 'skipped'
@@ -538,13 +538,13 @@ def run_targets(targets, args, paths):
             else:
                 print('# Standard star: ' + star)
                 for angle in sorted(missing):
-                    print('# WARNING: %s has no frame with %s at grating angle '
-                          '%s' % ((star,) + angle[:2]))
+                    runlog.say('# WARNING: %s has no frame with %s at grating angle '
+                               '%s' % ((star,) + angle[:2]))
                 command += ['--stdfolder', folders[star]]
                 if star not in picked and not os.path.isdir(
                         os.path.join(folders[star], 'std')):
-                    print('# WARNING: %s has not been reduced yet, so there will '
-                          'be no flux calibration' % star)
+                    runlog.say('# WARNING: %s has not been reduced yet, so there will '
+                               'be no flux calibration' % star)
         print('# ' + shlex.join(command) + '\n' + '#' * 70, flush=True)
         code = subprocess.run(command).returncode
         results[name] = 'done' if code == 0 else 'failed'
@@ -555,7 +555,8 @@ def run_targets(targets, args, paths):
     print('\n' + '#' * 70)
     for name, result in results.items():
         print('# %s: %s, in %s' % (name, result, folders[name]))
-    print('# The finished spectra, and the log %s, are in this folder' % runlog.NAME)
+    runlog.say('# The finished spectra, and the log %s, are in this folder' %
+               runlog.NAME)
     if any(result != 'done' for result in results.values()):
         sys.exit(1)
 
@@ -568,8 +569,8 @@ def get_chipgaps(hdu):
     """
     xbin, ybin = saltwave.binning(hdu[0].header)
     if xbin != 2:
-        sys.exit('Only data binned by 2 in the wavelength direction are supported. '
-                 'These are binned by %d.' % xbin)
+        runlog.stop('Only data binned by 2 in the wavelength direction are supported. '
+                    'These are binned by %d.' % xbin)
     # Only the middle of the slit, to avoid bad rows at its ends
     rows = slice(1000 // ybin + 1, 3000 // ybin)
     masked = np.where((hdu[2].data[rows] > 0) | (hdu[1].data[rows] == 0))[1]
@@ -578,9 +579,9 @@ def get_chipgaps(hdu):
             (np.min(masked[masked > 1750]) - 1, np.max(masked[masked < 2350]) + 1),
             (np.min(masked[masked > 2900]) - 1, end))
     if any(first >= last for first, last in gaps):
-        print('WARNING: the chip gaps were not found, so fixed columns are used. '
-              'These are safe for PG0300 and PG0900, but check them for PG1800, '
-              'PG2300 and PG3000.')
+        runlog.say('WARNING: the chip gaps were not found, so fixed columns are used. '
+                   'These are safe for PG0300 and PG0900, but check them for PG1800, '
+                   'PG2300 and PG3000.')
         gaps = ((1000, 1120), (2080, 2200), (3130, end))
     return gaps
 
@@ -649,8 +650,8 @@ def correct_original(data, primary, folders, name, compared=None):
         why = 'which does not have them yet' if compared is None else (
             'to compare it with %s, which is not corrected again' %
             os.path.basename(compared))
-        print("  %s: applying SALT's amplifier gain corrections to this original "
-              'frame, %s' % (os.path.basename(name), why))
+        runlog.say("  %s: applying SALT's amplifier gain corrections to this original "
+                   'frame, %s' % (os.path.basename(name), why))
         saltwave.apply_gain(data, amps)
     return data
 
@@ -664,11 +665,11 @@ def count_cosmic_rays(data, crmask):
     on = crmask[row - 5:row + 6].mean()
     rest = np.delete(crmask, np.s_[row - 20:row + 21], axis=0)[lo:hi].mean()
     if on > 4 * rest:
-        print('  WARNING: SALT flagged %.0f times more cosmic rays on the '
-              'target than on the sky.\n  It has probably cut into the '
-              'spectrum and left false dips. To check that, put the original '
-              'mbxgpP*.fits frame and SALT\'s wavelength_solutions_*.json next '
-              'to this one.' % (on / max(rest, 1e-9)))
+        runlog.say('  WARNING: SALT flagged %.0f times more cosmic rays on the '
+                   'target than on the sky. It has probably cut into the '
+                   'spectrum and left false dips. To check that, put the original '
+                   'mbxgpP*.fits frame and SALT\'s wavelength_solutions_*.json next '
+                   'to this one.' % (on / max(rest, 1e-9)))
         warnings.append("SALT's cosmic ray cleaning has probably cut into the "
                         'target in at least one frame. See the sorting stage.')
 
@@ -680,17 +681,17 @@ def use_original(name, data, original, wave, good, outbase, choice):
     """
     result = cosmics.check(original, data, good)
     if result is None:
-        print("  SALT's cosmic ray cleaning cannot be checked: the frame differs "
-              'from its original in other ways too')
+        runlog.say("  SALT's cosmic ray cleaning cannot be checked: the frame differs "
+                   'from its original in other ways too')
         return False
     summary = ('lost more than %.0f%% of its flux at %.1f%% of wavelengths '
                '(%.1f%% on the sky)' % (100 * cosmics.LOSS, 100 * result['cut'],
                                         100 * result['cut_sky']))
     if not result['significant']:
-        print("  SALT's cosmic ray cleaning is fine: the target " + summary)
+        runlog.say("  SALT's cosmic ray cleaning is fine: the target " + summary)
         return False
-    print("  WARNING: SALT's cosmic ray cleaning has cut into the target (row "
-          '%d).\n  It %s, mostly at:' % (result['row'], summary))
+    runlog.say("  WARNING: SALT's cosmic ray cleaning has cut into the target (row "
+               '%d). It %s, mostly at:' % (result['row'], summary))
     for first, last, loss in cosmics.worst_ranges(wave, result):
         print('    %.0f-%.0f A: up to %.0f%%' % (first, last, 100 * loss))
     skywave.save_and_show(
@@ -739,14 +740,15 @@ def solve_one_arc(arc, header, solutions, folders, solved):
     header is of the frame it is for, and solutions can help with the first guess.
     """
     if arc not in solved:
-        print('%s: working out the wavelengths of this arc' % os.path.basename(arc))
+        runlog.say('%s: working out the wavelengths of this arc' %
+                   os.path.basename(arc))
         solved[arc] = None
         try:
             sol = arcwave.solve(arc, solutions, folders)
         except saltwave.WaveError as error:
-            print('  no solution: %s' % error)
+            runlog.say('  no solution: %s' % error)
             return None
-        print('\n'.join(arcwave.describe(sol)))
+        runlog.say('\n'.join(arcwave.describe(sol)))
         plots = '%s/rec/arc%05.2frec%s' % (
             workdir, float(header['GR-ANGLE']), inputs.frame_number(arc))
         title = '%s, %s lamp' % (os.path.basename(arc), sol['lamp'])
@@ -792,18 +794,18 @@ def update_wavelengths(name, header, data, salt, frames, folders, solved, decide
         header['WAVEDIFF'] = (round(result['largest'], 2),
                               'Our and SALT wavelengths, max difference (A)')
         if result['largest'] < wavecheck.SMALL:
-            print("  SALT's wavelengths are kept: ours agree within %.1f A" %
-                  wavecheck.SMALL)
+            runlog.say("  SALT's wavelengths are kept: ours agree within %.1f A" %
+                       wavecheck.SMALL)
             decided[arc] = 'salt'
             return None
-        print("  SALT's wavelengths differ from ours by up to %.1f A" %
-              result['largest'])
+        runlog.say("  SALT's wavelengths differ from ours by up to %.1f A" %
+                   result['largest'])
         print('\n'.join(wavecheck.table(result)))
         skywave.save_and_show(
             wavecheck.plot, plotfile, "%s: SALT's wavelengths and ours, from arc %s" % (
                 name, salt['reference']), result, show=choice == 'ask')
         print('  Plot: %s' % plotfile)
-        print('  suggested: %s, because %s' % (suggestion, why))
+        runlog.say('  suggested: %s, because %s' % (suggestion, why))
         asked = choice == 'ask'
         while choice == 'ask':
             try:
@@ -862,17 +864,17 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
         arcframes = {**more, **arcframes}
     solutions = saltwave.load_solutions(allfolders)
     if not solutions:
-        print('No wavelength_solutions_*.json file in %s, so the wavelengths are '
-              'worked out from the arcs if needed' % ' or '.join(allfolders))
+        runlog.say('No wavelength_solutions_*.json file in %s, so the wavelengths are '
+                   'worked out from the arcs if needed' % ' or '.join(allfolders))
 
     targets = inputs.targets_in(frames, chosen)
     if objname is None:
         if len(targets) != 1:
-            sys.exit('Choose the target with --object. Targets: %s' % (
+            runlog.stop('Choose the target with --object. Targets: %s' % (
                 ', '.join(sorted(targets)) or 'none'))
         objname = list(targets)[0]
     if objname not in targets:
-        sys.exit('No spectra of %s. Targets there: %s' % (
+        runlog.stop('No spectra of %s. Targets there: %s' % (
             objname, ', '.join(sorted(targets)) or 'none'))
 
     if is_standard(objname) and not interactive_standards:
@@ -920,13 +922,14 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
                     sol = solve_arc(name, primary, arcframes, solutions, folders,
                                     solved, samenight=False)
             if sol is None and 'wr' not in files:
-                message = ('%s was skipped: %s\n  An original frame needs an arc '
+                message = ('%s was skipped: %s. An original frame needs an arc '
                            'with the same setting, or the wavelengths of a science '
                            'observation. Give the arc, or the archive, product/ '
                            'folder or _wr.fits frame with --wavesol.' % (
                                os.path.basename(source),
-                               error if solutions else 'there is no file with '
-                               'wavelength solutions, and no arc that works.'))
+                               str(error).rstrip('.') if solutions else
+                               'there is no file with wavelength solutions, '
+                               'and no arc that works'))
                 if haswr:
                     message += ' The _wr file of this frame works without it.'
                 warn(message)
@@ -952,8 +955,8 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             # Already calibrated by SALT. Check that we picked its solution.
             if abs(scihdr['CRVAL1'] - w1) > 0.01 or \
                     abs(scihdr['CDELT1'] - dw) > 1e-5:
-                sys.exit('%s does not match the solution %s' % (source, key))
-            print('%s: wavelengths from SALT (%s)' % (
+                runlog.stop('%s does not match the solution %s' % (source, key))
+            runlog.say('%s: wavelengths from SALT (%s)' % (
                 os.path.basename(source), key if sol else 'from its header'))
             # SALT's own bad pixels were done by SALT, but not the ones we added.
             # Without a solution, one from the chip gaps is good to a pixel or two.
@@ -962,8 +965,8 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
                     data, primary, sol or saltwave.solution_from_wr(source, folders),
                     folders, margin=0 if sol else 2)
             except saltwave.WaveError as problem:
-                print("  the bad pixels that SALT's mask misses are left as they are: "
-                      '%s' % problem)
+                runlog.say("  the bad pixels that SALT's mask misses are left as they "
+                           'are: %s' % problem)
             if 'original' in files and sol is not None:
                 with fits.open(files['original']) as hdu:
                     header = hdu[0].header.copy()
@@ -985,7 +988,7 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
                 count_cosmic_rays(data, crmask)
         else:
             if 'problems' in sol:
-                print('%s: applying our own solution of arc %s' % (
+                runlog.say('%s: applying our own solution of arc %s' % (
                     os.path.basename(source), reference))
                 if sol['problems'] and reference not in doubtful:
                     doubtful.append(reference)
@@ -993,19 +996,19 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
                          'its plot in %s/rec.' % (
                              reference, '; '.join(sol['problems']), workdir))
             elif reference:
-                print('%s: applying the SALT solution %s (arc %s, night %s)' % (
+                runlog.say('%s: applying the SALT solution %s (arc %s, night %s)' % (
                     os.path.basename(source), key, reference, sol['night']))
             else:
-                print('%s: applying the wavelengths of %s, worked out from its '
-                      'chip gaps' % (os.path.basename(source), sol['file']))
+                runlog.say('%s: applying the wavelengths of %s, worked out from its '
+                           'chip gaps' % (os.path.basename(source), sol['file']))
                 if '_ag' in os.path.basename(sol['file']) and \
                         not saltwave.gain_corrections(primary, folders):
-                    print('  WARNING: SALT corrected the amplifier gains of that '
-                          'frame. The standard star needs the same, from SALT\'s '
-                          'auto_gain_correct_*.json.')
+                    runlog.say('  WARNING: SALT corrected the amplifier gains of that '
+                               'frame. The standard star needs the same, from SALT\'s '
+                               'auto_gain_correct_*.json.')
             if sol['night'] != saltwave.night_of(primary):
-                print('  WARNING: this solution is from another night. Check '
-                      'the offsets in the skylines stage.')
+                runlog.say('  WARNING: this solution is from another night. Check '
+                           'the offsets in the skylines stage.')
             pixels = correct_original(data, primary, folders, source)
             data = saltwave.rectify(pixels, sol)
             if 'problems' in sol and arcwave.plot_sky(
@@ -1014,8 +1017,8 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
                 print('  Plot: %s_sky.png' % outbase)
 
         if '_ff' in os.path.basename(source):
-            print('  WARNING: SALT flat-fielded this frame. The standard star '
-                  'needs the same flat, which is not applied here.')
+            runlog.say('  WARNING: SALT flat-fielded this frame. The standard star '
+                       'needs the same flat, which is not applied here.')
 
         if sol is not None and 'problems' not in sol and reference:
             ours = update_wavelengths(
@@ -1049,7 +1052,7 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
     for name, (sol, w1, dw, strips, key) in sorted(arcs.items()):
         files = arcframes.get(name, {})
         if not files or ('wr' not in files and sol is None):
-            print('WARNING: arc %s was not found' % name)
+            runlog.say('WARNING: arc %s was not found' % name)
             continue
         # (SALT's rectified one does not have our own wavelengths)
         asitis = 'wr' in files and not (sol is not None and 'problems' in sol)
@@ -1083,8 +1086,8 @@ def choose_correction(points, choice):
         else:
             print('  Type one of these words, or its first letter.')
     if choice not in possible:
-        print('  WARNING: too few sky lines for "%s", so the wavelengths are '
-              'kept' % choice)
+        runlog.say('  WARNING: too few sky lines for "%s", so the wavelengths are '
+                   'kept' % choice)
         choice = 'keep'
     return None if choice == 'keep' else skywave.fit(points, choice)
 
@@ -1120,14 +1123,14 @@ def skylines(choice='ask'):
                 print('\n'.join(skywave.table(points, bad)))
                 first, last = used[0, 0], used[-1, 0]
                 if points[0, 0] < first or points[-1, 0] > last:
-                    print('  NOTE: an outlier is at the end of the measured range, '
-                          'where it cannot be checked from both sides. Look at '
-                          'the plot. Beyond %.0f-%.0f A a correction keeps its '
-                          'end value.' % (first, last))
+                    runlog.say('  NOTE: an outlier is at the end of the measured '
+                               'range, where it cannot be checked from both sides. Look '
+                               'at the plot. Beyond %.0f-%.0f A a correction keeps its '
+                               'end value.' % (first, last))
                 if last - first < 0.6 * (wave[-1] - wave[0]):
-                    print('  WARNING: there are only sky lines from %.0f to '
-                          '%.0f A. Outside that range a correction keeps its '
-                          'end value, which is a guess.' % (first, last))
+                    runlog.say('  WARNING: there are only sky lines from %.0f to '
+                               '%.0f A. Outside that range a correction keeps its '
+                               'end value, which is a guess.' % (first, last))
                 asking = choice == 'ask' and not standard
                 skywave.save_and_show(
                     skywave.plot, outfile.replace('.fits', '.png'),
@@ -1167,10 +1170,10 @@ def slitnormalize():
                         sci.data.astype(float), bpm, wave,
                         saltwave.binning(hdu[0].header)[1], np.median(points[:, 3]))
                 if response is None:
-                    print('%s: no slit response, because %s' % (
+                    runlog.say('%s: no slit response, because %s' % (
                         os.path.basename(f), text))
                 else:
-                    print('%s: slit response %s' % (os.path.basename(f), text))
+                    runlog.say('%s: slit response %s' % (os.path.basename(f), text))
                     sci.data = (sci.data / response[:, None]).astype(np.float32)
                 sci.header['SLITRESP'] = (response is not None,
                                           'Corrected for light lost along the slit')
@@ -1286,13 +1289,13 @@ def lax(bright=False):
                 print(f + ': cosmic rays were already removed by SALT')
             else:
                 gentle = bright or isstdstar(f) or 'CRGENTLE' in hdu[0].header
-                print('%s: finding cosmic rays%s' % (
+                runlog.say('%s: finding cosmic rays%s' % (
                     f, ', with the limits for bright targets' if gentle else ''))
                 ranges = chip_ranges(hdu)
                 crmask = find_cosmic_rays(sci, bpm, ranges, gentle)
                 if not gentle and cuts_into_target(sci, bpm, crmask):
-                    print('  these cut into the target, so they are found again with '
-                          'the limits for bright targets')
+                    runlog.say('  these cut into the target, so they are found again '
+                               'with the limits for bright targets')
                     crmask = find_cosmic_rays(sci, bpm, ranges, True)
                 # Flag them with a large negative number
                 sci[crmask > 0] = -1000000
@@ -1351,15 +1354,15 @@ def extract(xsub=False):
         outname = output_name(f, folder, 'x1d')
         asking = interactive and (interactive_standards or not isstdstar(f))
         if asking:
-            print("No continuum? Make nsum small (~-5) with 'line' centered on an "
-                  'emission line.')
+            runlog.say("No continuum? Make nsum small (~-5) with 'line' centered on an "
+                       'emission line.')
         elif interactive:
-            print('Extracting the standard star in %s without asking' % f)
+            runlog.say('Extracting the standard star in %s without asking' % f)
         ybin = saltwave.binning(fits.getheader(f))[1]
         objects = slitobjects.find(fits.getdata(f, 'SCI'), ybin)
         several = slitobjects.before_extraction(os.path.basename(f), objects, ybin)
         if several:
-            print('WARNING: ' + several)
+            runlog.say('WARNING: ' + several)
         ds9 = ds9display(f.replace(folder, 'fxb')) if asking else None
 
         fits.setval(f, 'DISPAXIS', extname='SCI', value=1)
@@ -1412,7 +1415,7 @@ def extract_arc(f):
     header = fits.getheader(f, 'SCI')
     names = glob('nrm/arc*nrm%s.fits' % inputs.frame_number(header['WAVESOLN']))
     if not names:
-        print('WARNING: no arc frame for ' + f + ', so its arc band is empty')
+        runlog.say('WARNING: no arc frame for ' + f + ', so its arc band is empty')
         return None
     print('Extracting its arc: ' + names[0])
     fits.setval(names[0], 'DISPAXIS', extname='SCI', value=1)
@@ -1505,7 +1508,7 @@ def fluxcal(stdsfolder):
         matching = [c for c in curves if c[-5] == chip and abs(
             float(os.path.basename(c)[3:8]) - angle) < standards.ANGLE]
         if not matching:
-            print('%s: no standard star with grating angle %.2f' % (f, angle))
+            runlog.say('%s: no standard star with grating angle %.2f' % (f, angle))
             continue
         print('%s: calibrated with %s' % (f, os.path.basename(matching[0])))
         senswave, sens = np.loadtxt(matching[0], unpack=True)
@@ -1586,7 +1589,7 @@ def speccombine():
                   reject='avsigclip', logfile='')
     # The header is that of the first spectrum
     wave = fitshdr_to_wave(fits.getheader(combfile))
-    print('Combined %d spectra: %.0f-%.0f A, %.3f A per pixel' % (
+    runlog.say('Combined %d spectra: %.0f-%.0f A, %.3f A per pixel' % (
         len(fs), wave[0], wave[-1], wave[1] - wave[0]))
     error = combined_uncertainty(fs, factors, wave)
 
@@ -1594,7 +1597,7 @@ def speccombine():
     headers = [fits.getheader(f) for f in fs if f.endswith('c1.fits')]
     jd, airmass = [np.mean([h[key] for h in headers]) for key in ('JD', 'AIRMASS')]
     exptime = np.sum([h['EXPTIME'] for h in headers])
-    print('Average JD %.5f, average airmass %.3f, total exposure time %.1f s' % (
+    runlog.say('Average JD %.5f, average airmass %.3f, total exposure time %.1f s' % (
         jd, airmass, exptime))
     average = 'average of multiple exposures'
     with fits.open(combfile, mode='update') as hdu:
@@ -1632,7 +1635,7 @@ def combined_uncertainty(fs, factors, wave):
         specs[i, here] = np.interp(wave[here], lam, flux) * factors[i]
         errors[i, here] = np.interp(wave[here], lam, err) * factors[i]
     error, text = uncertainty.combine(step, specs, errors)
-    print('Uncertainty ' + text)
+    runlog.say('Uncertainty ' + text)
     return error
 
 
@@ -1717,16 +1720,16 @@ def telluric(stdsfolder):
         return
     stdfile = stdsfolder + '/tel/telcor.dat'
     if not os.path.exists(stdfile):
-        print('WARNING: No telluric correction in %s. Reduce the standard star '
-              'first and give its folder with --stdfolder.' % stdsfolder)
+        runlog.say('WARNING: No telluric correction in %s. Reduce the standard star '
+                   'first and give its folder with --stdfolder.' % stdsfolder)
         return
     spec, hdr = fits.getdata('sci_com.fits', header=True)
     waves = fitshdr_to_wave(hdr)
     telwave, telspec = np.loadtxt(stdfile, unpack=True)
     scale, shift = align_telluric(waves, spec, telwave, telspec)
     if abs(scale - 1.0) > 0.02 or abs(shift) > 10.0:
-        print('WARNING: the telluric bands do not line up (scale %.4f, shift %.1f '
-              'A), so the correction is not shifted' % (scale, shift))
+        runlog.say('WARNING: the telluric bands do not line up (scale %.4f, shift %.1f '
+                   'A), so the correction is not shifted' % (scale, shift))
         scale, shift = 1.0, 0.0
     telcorr = np.interp(waves, scale * telwave + shift, telspec)
     corrected = spec / telcorr
@@ -1741,8 +1744,8 @@ def telluric(stdsfolder):
             errwave, err = np.loadtxt(errfile, unpack=True)
             telerr = np.interp(waves, scale * errwave + shift, err)
         else:
-            print('This standard star was saved without the uncertainty of its '
-                  'telluric correction, so that is left out')
+            runlog.say('This standard star was saved without the uncertainty of its '
+                       'telluric correction, so that is left out')
         # and what is typically left of the bands
         left = uncertainty.TELLURIC * (1 - telcorr)
         error = np.sqrt(error ** 2 + (corrected * telerr) ** 2) / telcorr
@@ -1806,8 +1809,8 @@ def add_places(edits, places):
         if number is not None:
             print('  %3d. %s' % (number, edits.text(number)))
         elif last is None:
-            print('  No clear spike or dip at %.0f A. Give a range to replace, such '
-                  'as %.0f-%.0f.' % (first, first - 5, first + 5))
+            runlog.say('  No clear spike or dip at %.0f A. Give a range to replace, '
+                       'such as %.0f-%.0f.' % (first, first - 5, first + 5))
         else:
             print('  %.0f-%.0f A is not a range in this spectrum' % (first, last))
 
@@ -1853,9 +1856,9 @@ def ask_cleaning(edits, window=None):
                    if last is None and first in range(1, count + 1)]
         places = [place for place in places if place[0] >= edits.wave[0]]
         if not numbers and not places:
-            print('  Type yes or no, numbers from the list to leave out or put back '
-                  '(2,5),\n  or wavelengths to add: 5461 for a spike or dip, '
-                  '5455-5465 for a range.')
+            runlog.say('  Type yes or no, numbers from the list to leave out or put '
+                       'back (2,5), or wavelengths to add: 5461 for a spike or dip, '
+                       '5455-5465 for a range.')
             continue
         for number in sorted(set(numbers)):
             edits.toggle(number)
@@ -1927,22 +1930,22 @@ def clean_target(places):
         again += ' --object ' + (folder if len(matches) < 2 else
                                  matches[os.path.join(top, workdir)])
     if interactive:
-        print('  They are numbered in the plot. Look for real narrow lines.\n'
-              '  In the plot, drag across a spike or dip to replace it, or click on '
-              'one to find its\n  ends by itself. Click on a change to leave it out, '
-              'and again to put it back.\n  Type + or - in the plot to zoom at the '
-              'cursor.\n'
-              '  Or type it here: 5455-5465 or 5461 to add, and 2 to leave out '
-              'number 2.')
+        runlog.say('  They are numbered in the plot. Look for real narrow lines.\n'
+                   '  In the plot, drag across a spike or dip to replace it, or click '
+                   'on one to find its ends by itself. Click on a change to leave it '
+                   'out, and again to put it back. Type + or - in the plot to zoom at the '
+                   'cursor.\n'
+                   '  Or type it here: 5455-5465 or 5461 to add, and 2 to leave out '
+                   'number 2.')
         window = skywave.show_editor(cleaning.edit_plot, title, edits)
         go_ahead = ask_cleaning(edits, window)
         skywave.close_plots()
         if not go_ahead:
-            print('Nothing was changed or saved. The spectrum without cleaning is '
-                  '%s/final.fits.' % workdir)
+            runlog.say('Nothing was changed or saved. The spectrum without cleaning is '
+                       '%s/final.fits.' % workdir)
             old = [f for f in products if os.path.exists(os.path.join(top, f))]
             if old:
-                print('These are still from an earlier run: ' + ', '.join(old))
+                runlog.say('These are still from an earlier run: ' + ', '.join(old))
             print('To be asked again: ' + again)
             return
         cleaning.plot('clean.png', header['OBJECT'], edits)
@@ -2104,11 +2107,11 @@ def main():
         found, frames, chosen = inputs.collect(paths or ['.'])
         targets = inputs.targets_in(frames, chosen)
         if not targets:
-            sys.exit('No RSS spectra (mbxgpP*_wr.fits or mbxgpP*.fits) in %s. '
-                     "Give SALT's .tar.bz2 file, a folder or the frames." %
-                     ', '.join(found))
+            runlog.stop('No RSS spectra (mbxgpP*_wr.fits or mbxgpP*.fits) in %s. '
+                        "Give SALT's .tar.bz2 file, a folder or the frames." %
+                        ', '.join(found))
         if args.object is not None and args.object not in targets:
-            sys.exit('No spectra of %s. Targets there: %s' % (
+            runlog.stop('No spectra of %s. Targets there: %s' % (
                 args.object, ', '.join(sorted(targets))))
         if args.object is None and len(targets) > 1:
             # Files that were named, and folders (the archives are unpacked now)

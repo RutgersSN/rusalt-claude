@@ -60,7 +60,8 @@ rusalt_claude.py ../2026-1-MLT-004.20261109.tar.bz2
 Objects found:
   1. LTT7987, 4 frames (standard star)
   2. SN2026ahvu, 4 frames
-Which ones do you want to reduce? Numbers separated by commas, or Return for all:
+Which ones do you want to reduce? Numbers separated by commas, or Return
+  for all:
 ```
 
 Press Return. The standard star comes first and takes about a minute, without questions. Its
@@ -76,10 +77,12 @@ You are only asked this if it did, which mostly happens to bright targets:
 
 ```
   WARNING: SALT's cosmic ray cleaning has cut into the target (row 506).
-  It lost more than 5% of its flux at 3.9% of wavelengths (0.2% on the sky), mostly at:
+    It lost more than 5% of its flux at 3.9% of wavelengths (0.2% on the
+    sky), mostly at:
     ...
     7066-7162 A: up to 26%
-  Use the original frame, cleaned by our own lax stage, or keep SALT's? original, salt [original]:
+  Use the original frame, cleaned by our own lax stage, or keep SALT's?
+    original, salt [original]:
 ```
 
 ![Spectrum before and after SALT's cosmic ray cleaning](tutorial/cosmics.png)
@@ -283,7 +286,8 @@ At the end, a command is printed that adds the same changes again.
 You may also see this:
 
 ```
-WARNING: the telluric bands do not line up (scale 1.0597, shift 0.0 A), so the correction is not shifted
+WARNING: the telluric bands do not line up (scale 1.0597, shift 0.0 A),
+  so the correction is not shifted
 ```
 
 The telluric correction could not be matched to this target, and was used without a shift. The
@@ -378,7 +382,8 @@ For each arc, you see how well that went:
 ```
 mbxgpP202612210069.fits: working out the wavelengths of this arc
   Ne lamp: 48 lines from 6074 to 8866 A, rms 0.07 A (0.07 pixels)
-  first guess from the grating equation, changed by -0.8, -0.0 and -0.5 A at the blue end, middle and red end
+  first guess from the grating equation, changed by -0.8, -0.0 and -0.5
+    A at the blue end, middle and red end
   Plots: work/SN2026ahvu/rec/arc20.00rec0069_lines.png and _slit.png
 ```
 

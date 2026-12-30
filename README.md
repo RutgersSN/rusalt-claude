@@ -662,7 +662,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `scaling.py` | Matches the spectra before they are combined |
 | `uncertainty.py` | The uncertainty of the combined spectrum |
 | `saltcal.py` | Sensitivity curves and flux calibration, from PySALT |
-| `runlog.py` | Keeps the log file |
+| `runlog.py` | Keeps the log file, and wraps long messages in the terminal at 72 columns |
 | `standards.py` | Saves standard stars and finds the best one for a target |
 | `install.sh`, `install/` | Install the environment and the programs that conda does not have |
 | `data/` | Standard stars, extinction curve, sky spectrum, lines of the arc lamps and bad pixels |

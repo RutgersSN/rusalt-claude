@@ -18,6 +18,7 @@ from glob import escape, glob
 
 from astropy.io import fits
 
+import runlog
 from saltwave import days, night_of
 
 FOLDER = re.compile(r'(\d{8})\.(\d+)(?:_(\d+))?$')
@@ -105,9 +106,9 @@ def save(work, folder):
         os.rename(partial, new)
         print('Saved the standard star in ' + new)
         if versions:
-            print('  %s has another result for this night and was not changed. The '
-                  'new one will be preferred.' %
-                  os.path.join(folder, versions[-1]))
+            runlog.say('  %s has another result for this night and was not changed. '
+                       'The new one will be preferred.' %
+                       os.path.join(folder, versions[-1]))
         saved.append(new)
     return saved
 

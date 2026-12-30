@@ -33,6 +33,8 @@ import numpy as np
 from astropy.io import fits
 from numpy.polynomial import legendre, polynomial
 
+import runlog
+
 # Unbinned-by-SALT CCD gap positions (first, last pixel) for each x binning,
 # used when there is no ccd_gaps_*.json next to the data.
 DEFAULT_GAPS = {1: ((2034, 2157), (4184, 4301)),
@@ -76,7 +78,7 @@ def load_solutions(folders):
         for key, sol in contents['solutions'].items():
             match = SETTING.match(key)
             if match is None:
-                print('WARNING: cannot read the setting name ' + key)
+                runlog.say('WARNING: cannot read the setting name ' + key)
                 continue
             found.append(dict(sol, key=key, file=name,
                               night=str(contents.get('obs_date', '')),
@@ -299,7 +301,7 @@ def find_in_wr(header, wrfiles, npix, folders=()):
             try:
                 solutions.append(solution_from_wr(filename, folders))
             except WaveError as error:
-                print('  WARNING: %s' % error)
+                runlog.say('  WARNING: %s' % error)
     return find_solution(header, solutions, npix)
 
 
@@ -360,7 +362,8 @@ def bad_pixels(header, shape, folders):
                 salt = [h.data for h in hdul if h.data is not None][0] > 0
             break
     else:
-        print("WARNING: %s not found, SALT's bad pixels are left as they are" % name)
+        runlog.say("WARNING: %s not found, SALT's bad pixels are left as they are" %
+                   name)
         salt = np.zeros(shape, dtype=bool)
     return salt, extra_bad_pixels(header, shape) & ~salt
 

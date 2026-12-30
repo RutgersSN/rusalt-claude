@@ -45,7 +45,7 @@ def unpack(archive, parent='.', solutions=False):
     folder = os.path.join(parent, name)
     product = os.path.join(folder, 'product')
     if os.path.isdir(product):
-        print('Using %s, unpacked earlier from %s' % (product, archive))
+        runlog.say('Using %s, unpacked earlier from %s' % (product, archive))
         return product
     wanted = WANTED
     if solutions:
@@ -53,7 +53,7 @@ def unpack(archive, parent='.', solutions=False):
         product = os.path.join(folder, 'wavelengths')
         if os.path.isdir(product):
             return product
-    print('Unpacking %s to %s (this can take a minute)' % (archive, product))
+    runlog.say('Unpacking %s to %s (this can take a minute)' % (archive, product))
     # Work in a temporary folder, so an interrupted run leaves no partial one
     partial = product + '.partial'
     shutil.rmtree(partial, ignore_errors=True)
@@ -75,10 +75,10 @@ def unpack(archive, parent='.', solutions=False):
                 count += parts[-1].endswith('.json' if solutions else '.fits')
     except (tarfile.TarError, EOFError, OSError) as error:
         shutil.rmtree(partial, ignore_errors=True)
-        sys.exit('Could not unpack %s: %s' % (archive, error))
+        runlog.stop('Could not unpack %s: %s' % (archive, error))
     if count == 0:
         shutil.rmtree(partial, ignore_errors=True)
-        sys.exit('%s has no %s in a product/ folder' % (
+        runlog.stop('%s has no %s in a product/ folder' % (
             archive, "wavelength solutions (.json)" if solutions else
             'RSS frames (mbxgpP*.fits)'))
     os.rename(partial, product)
@@ -158,8 +158,8 @@ def collect(paths):
             match = FRAME.match(os.path.basename(path))
             suffix = match.group(2) or '' if match else None
             if suffix is None or (suffix and not suffix.endswith('_wr')):
-                print('Ignoring %s: only mbxgpP*_wr.fits and mbxgpP*.fits '
-                      'frames can be used' % path)
+                runlog.say('Ignoring %s: only mbxgpP*_wr.fits and mbxgpP*.fits '
+                           'frames can be used' % path)
                 continue
             given.setdefault(match.group(1), {})[
                 'wr' if suffix else 'original'] = path
@@ -196,8 +196,8 @@ def wavelength_sources(paths):
         elif path.endswith('_wr.fits') or frames_named(path):
             sources.append(path)
         else:
-            sys.exit('--wavesol needs a folder, an archive, a _wr.fits frame or an '
-                     'arc (mbxgpP*.fits), not %s' % path)
+            runlog.stop('--wavesol needs a folder, an archive, a _wr.fits frame or an '
+                        'arc (mbxgpP*.fits), not %s' % path)
     return [os.path.abspath(source) for source in sources]
 
 

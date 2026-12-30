@@ -7,11 +7,14 @@ Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (A
 """
 
 import os
+import re
 import shlex
 import sys
+import textwrap
 import time
 
 NAME = 'rusalt_claude.log'
+WIDTH = 72               # columns, for sentences in the terminal
 
 _file = None             # the open log, if there is one
 
@@ -26,7 +29,7 @@ def write(text):
         except (OSError, ValueError) as error:
             # A full disk, for example, should not stop the reduction
             _file = None
-            print('WARNING: the log file is no longer written: %s' % error)
+            say('WARNING: the log file is no longer written: %s' % error)
 
 
 class Logged:
@@ -57,9 +60,41 @@ class Logged:
         return getattr(self._stream, name)
 
 
+def wrap(text):
+    """Break the lines of a text that are longer than WIDTH, between words.
+
+    What follows is indented a little more than the line itself, also after the # of
+    a comment. A file name or a number is never broken, so it can stick out.
+    """
+    lines = []
+    for line in text.split('\n'):
+        indent = re.match(r'(# )? *', line).group()
+        lines += textwrap.wrap(
+            line, WIDTH, subsequent_indent=indent + '  ', expand_tabs=False,
+            break_long_words=False, break_on_hyphens=False) or ['']
+    return '\n'.join(lines)
+
+
+def say(text):
+    """Print sentences, wrapped. Use print for tables, commands and lists."""
+    print(wrap(text))
+
+
+def stop(text):
+    """End the program with a message, wrapped."""
+    sys.exit(wrap(text))
+
+
 def ask(question):
-    """Like input(), which does not use the streams above in a terminal."""
+    """Like input(), which does not use the streams above in a terminal.
+
+    A long question is wrapped, and only its last line is given to input.
+    """
     global _file
+    space = question[len(question.rstrip()):]
+    above, newline, question = (wrap(question) + space).rpartition('\n')
+    if newline:
+        print(above)
     write(question)
     # Without a terminal, it does use them. Then it would be logged twice
     log, _file = _file, None
@@ -77,7 +112,7 @@ def start():
     try:
         _file = open(NAME, 'a', encoding='utf-8', errors='replace')
     except OSError as error:
-        print('WARNING: there will be no log file: %s' % error)
+        say('WARNING: there will be no log file: %s' % error)
         return
     write('\n%s\n%s\n%s\nin %s\n\n' % (
         '=' * 70, time.strftime('%Y-%m-%d %H:%M:%S %Z'), shlex.join(sys.argv),
