@@ -185,6 +185,23 @@ field. An object counts as a standard if its name matches a table in
 repeat it by hand:
 `rusalt_claude.py --object LTT7987 --stages extract+ --interactive-standards`.
 
+#### Is it the right object?
+
+`apall` picks the brightest object on the slit by itself. That can be the bright star that
+was put on the slit for alignment. The target is usually near row 500 with 4 pixel binning
+along the slit (row 1000 with 2 pixel binning). The pipeline never changes the choice, but
+prints a warning:
+
+- **Before `apall` starts**, if there is more than one bright object, with their rows. An
+  object counts if it has at least 10% of the height of the brightest one.
+- **After the extraction**, if the extracted object is more than 25 rows (13 arcseconds)
+  from the usual row. This one is repeated at the end of the run.
+
+To choose the target yourself, repeat `extract+` without `--noninteractive`. Answer `yes` when
+`apall` asks to edit the apertures. In the plot, point at the wrong aperture and press `d` to
+delete it, then point at the target and press `m` to mark it, and `q` to go on. The limits are at
+the top of `slitobjects.py`.
+
 ## Stages
 
 Each stage writes to its own folder in the [work folder](#run) and leaves the earlier ones as
@@ -228,7 +245,7 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | `--object NAME` | Reduce only this object. Add the night if it has several work folders: `SN2026ahvu-20261109` |
 | `--stages STAGES` | `all` (the default), one stage, a list (`extract,split1d`), a range (`lax-extract`), or a stage and all after it (`extract+`). See [Stages](#stages) |
 | **Questions** | |
-| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the brightest object by itself, SALT's wavelengths and cosmic ray cleaning are kept, and `clean` makes all its changes. `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
+| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the brightest object by itself ([check that it is the target](#is-it-the-right-object)), SALT's wavelengths and cosmic ray cleaning are kept, and `clean` makes all its changes. `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
 | `--interactive-standards` | Extract standard stars interactively too |
 | **Standard stars** | |
 | `--stdfolder FOLDER` | Use this standard star: its name in `work/`, the folder in which it was reduced, or a saved one such as `standards/20261109.900`. The default is the star reduced in the same run, or else the best saved one |
@@ -522,6 +539,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `saltwave.py` | Reads and applies SALT's wavelength solutions |
 | `skywave.py` | Compares wavelengths with sky lines and corrects them |
 | `slitlight.py` | Measures the light lost along the slit from sky lines |
+| `slitobjects.py` | Finds the bright objects on the slit, for the [warnings](#is-it-the-right-object) about them |
 | `cosmics.py` | Checks SALT's cosmic ray cleaning |
 | `cleaning.py` | Removes residuals and spikes from the final spectrum |
 | `irafwindow.py` | Keeps PyRAF's window from ignoring the keyboard |
@@ -662,6 +680,8 @@ basis of `rusalt_claude`.
 - **A folder for each night** is recommended (see [Run](#run)).
 - **Reference tables** of all [stages](#stages), [options](#options) and
   [output files](#output-files) are in this README, and `--help` describes each stage.
+- **A warning if the wrong star may be extracted**: when there is more than one bright object
+  on the slit, or when the extracted one is [far from the usual row](#is-it-the-right-object).
 
 ### Version 1.1 (2026 December 29)
 

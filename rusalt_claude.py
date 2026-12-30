@@ -38,10 +38,11 @@ Stages, in order, with the folder in the work folder that each one writes:
 
 The other modules are inputs.py (finding the frames), saltwave.py (SALT's
 wavelength solutions), skywave.py (sky lines), slitlight.py (slit response),
-cosmics.py (check of SALT's cosmic ray cleaning), saltcal.py (sensitivity and flux
-calibration), scaling.py (matching the spectra to combine), uncertainty.py (their
-uncertainty), standards.py (saved standard stars), cleaning.py (removing residuals and
-spikes), runlog.py (the log file) and irafwindow.py (questions in PyRAF's window).
+slitobjects.py (warnings about other objects on the slit), cosmics.py (check of SALT's
+cosmic ray cleaning), saltcal.py (sensitivity and flux calibration), scaling.py
+(matching the spectra to combine), uncertainty.py (their uncertainty), standards.py
+(saved standard stars), cleaning.py (removing residuals and spikes), runlog.py (the log
+file) and irafwindow.py (questions in PyRAF's window).
 """
 import argparse
 import functools
@@ -75,6 +76,7 @@ import saltwave
 import scaling
 import skywave
 import slitlight
+import slitobjects
 import standards
 import uncertainty
 
@@ -1149,6 +1151,9 @@ def extract(xsub=False):
     The output has 5 bands: 0 optimally weighted spectrum, 1 unweighted spectrum,
     2 sky, 3 error, 4 arc spectrum from the same rows.  With xsub, the
     sky-subtracted frames in fxb/ are used instead of fix/.
+
+    apall picks the brightest object, which can be the alignment star, so there is a
+    warning about other bright objects, and about a row far from the usual one.
     """
     folder = 'fxb' if xsub else 'fix'
     if xsub:
@@ -1161,6 +1166,11 @@ def extract(xsub=False):
                   'emission line.')
         elif interactive:
             print('Extracting the standard star in %s without asking' % f)
+        ybin = saltwave.binning(fits.getheader(f))[1]
+        objects = slitobjects.find(fits.getdata(f, 'SCI'), ybin)
+        several = slitobjects.before_extraction(os.path.basename(f), objects, ybin)
+        if several:
+            print('WARNING: ' + several)
         ds9 = ds9display(f.replace(folder, 'fxb')) if asking else None
 
         fits.setval(f, 'DISPAXIS', extname='SCI', value=1)
@@ -1197,6 +1207,15 @@ def extract(xsub=False):
                 hdu[0].header[key] = header[key]
             hdu[0].header['MJD-OBS'] = (start_mjd(header),
                                         'Start of the exposure (UTC)')
+            # The aperture's number, beam, and first and last row
+            row = np.mean([float(x) for x in hdu[0].header['APNUM1'].split()[2:4]])
+        wrong = slitobjects.after_extraction(os.path.basename(f), row, objects, ybin)
+        if wrong:
+            warn(wrong + ' If it is not the target, repeat extract+%s%s. In the '
+                 'aperture editor of apall, delete the aperture with d and mark the '
+                 'target with m.' % (
+                     '' if interactive else ' without --noninteractive',
+                     ' with --interactive-standards' if isstdstar(f) else ''))
 
 
 def extract_arc(f):
