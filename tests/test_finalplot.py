@@ -411,7 +411,7 @@ def test_when_by_whom_and_with_what_it_was_reduced(monkeypatch):
         2026, 12, 30, 23, 20, 5, 2, 364, 0))
     header = fits.Header(COMBINED)
     rusalt_claude.record_reduction(header)
-    expected = ('Reduced 2026-12-30 23:20 UTC by me@here with rusalt_claude ' +
+    expected = ('reduced 2026-12-30 23:20 UTC by me@here with rusalt_claude ' +
                 rusalt_claude.VERSION)
     assert finalplot.reduction(header) == expected
     # Later and elsewhere, it is still that of the reduction

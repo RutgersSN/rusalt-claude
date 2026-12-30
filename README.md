@@ -107,7 +107,7 @@ standards/                               standard stars, shared by all nights
 20261109/                                the folder you started in
     SN2026ahvu-SALT-20261109.fits        the finished spectrum: flux
     SN2026ahvu-SALT-20261109_err.fits    its uncertainty (1 sigma)
-    SN2026ahvu-SALT-20261109.dat         both as text, with two header lines: wavelength
+    SN2026ahvu-SALT-20261109.dat         both as text, below a few header lines: wavelength
                                          (in air, A), flux, uncertainty (erg/cm2/s/A)
     SN2026ahvu-SALT-20261109.png         a plot of it, with a summary of the observation
     SN2026ahvu-SALT-20261109.pdf         the same plot, to print or zoom
@@ -336,7 +336,7 @@ These are in the folder where you started. The name has the object and the night
 | --- | --- |
 | `SN2026ahvu-SALT-20261109.fits` | The finished spectrum: flux in erg/cm2/s/A, one value for each pixel |
 | `SN2026ahvu-SALT-20261109_err.fits` | Its [uncertainty](#uncertainty) (1 sigma), in the same units and with the same pixels. It is a separate file because IRAF does not open a file with an extension by its name alone |
-| `SN2026ahvu-SALT-20261109.dat` | Both as text: wavelength, flux, uncertainty. Two lines at the top start with `#`: the names of the columns, and when, by whom and with which version the spectrum was reduced |
+| `SN2026ahvu-SALT-20261109.dat` | Both as text: wavelength, flux, uncertainty. The lines at the top start with `#`: the object, instrument and UT date, then when, by whom and with which version it was reduced, and the names of the columns just above the data |
 | `SN2026ahvu-SALT-20261109.png`, `.pdf` | A [plot](#the-plot-of-the-finished-spectrum) of the spectrum and its uncertainty, with a summary of the observation |
 | `rusalt_claude.log` | Everything shown in the terminal, with your answers. Later runs in the same folder are added at its end, each with the date and the command. Keys pressed in the plot window are not in it |
 
@@ -370,7 +370,7 @@ spectrum that combines several exposures:
 | Grating angles | All that were combined. `(2x)` means that there were two exposures at this angle |
 | Sampling | The step in wavelength from one pixel of the spectrum to the next. These are binned pixels, and the binning is in brackets: in wavelength, and along the slit |
 | Resolution | The [FWHM of the sky lines](#resolution-and-signal-to-noise): the smallest and the largest, if the exposures differ |
-| Reduced (at the bottom) | When the finished spectrum was saved, in UTC, by whom (user@computer), and the version of the pipeline. It stays the same if you only make the plot again. Versions before 1.3 did not record it |
+| reduced (above the plot) | When the finished spectrum was saved, in UTC, by whom (user@computer), and the version of the pipeline. It stays the same if you only make the plot again. Versions before 1.3 did not record it |
 
 To make the plot again, or for a night that you reduced with an earlier version, run
 `rusalt_claude.py --stages plot` in the folder of the night. This takes a few seconds, does
@@ -988,7 +988,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   [compared with its reference](#the-plot-of-a-standard-star). The new last stage `plot` makes it. For
   nights that are already reduced, use `--stages plot`. The plot also shows when and by whom the
   spectrum was reduced, and with which version. This is also in the header of the FITS files
-  (`REDUCED`, `REDUCER` and `PIPELINE`) and in the second line of the `.dat` file.
+  (`REDUCED`, `REDUCER` and `PIPELINE`) and at the top of the `.dat` file, where the names of
+  the columns are now in the fourth line, just above the data.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 

@@ -233,8 +233,8 @@ def reduction(header):
     """
     when, who, what = [text(header, key) for key in (REDUCED, REDUCER, PIPELINE)]
     if not when and not who and not what:
-        return 'Reduced with rusalt_claude (date, user and version were not recorded)'
-    words = ['Reduced']
+        return 'reduced with rusalt_claude (date, user and version were not recorded)'
+    words = ['reduced']
     if when:
         words.append(when[:16].replace('T', ' ') + ' UTC')
     if who:
@@ -358,8 +358,6 @@ def make(filenames, title, name, wave, flux, error, header, exposures,
                     color=INK, va='center', parse_math=False)
         figure.text(0.975, 0.955, name, fontsize=10, color=GREY, va='center',
                     ha='right', parse_math=False)
-        figure.text(0.975, 0.014, reduction(header), fontsize=8.5, color=GREY,
-                    va='center', ha='right', parse_math=False)
         bottom = 0.910
         for left, indent, rows in zip((0.075, 0.385, 0.70), (0.105, 0.105, 0.095),
                                       summary(header, exposures, wave, flux, error,
@@ -403,6 +401,10 @@ def make(filenames, title, name, wave, flux, error, header, exposures,
         if error is not None or compared:
             axis.legend(frameon=False, loc='lower right', bbox_to_anchor=(1.0, 1.01),
                         ncols=3, borderaxespad=0, fontsize=9, labelcolor=INK)
+        # At the height of the legend
+        axis.annotate(reduction(header), (0, 1), xytext=(0, 9), color=GREY, fontsize=8.5,
+                      xycoords='axes fraction', textcoords='offset points',
+                      parse_math=False)
         axis.set_ylim(low / scale, high / scale)
         panels = [axis]
         if compared:

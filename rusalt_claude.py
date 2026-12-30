@@ -131,8 +131,7 @@ allstages = list(STAGES)
 # Warn if the scaling between spectra is less certain than this (0.05 is 5%)
 UNCERTAIN_SCALE = 0.05
 
-# The first line of the text file with the finished spectrum. Some programs take the names of
-# the columns from it, so other comments come after it
+# The names of the columns in the text file with the finished spectrum, just above the data
 TEXT_HEADER = ('# wavelength_air_Ang flux_erg/cm2/s/Ang '
                'uncertainty_erg/cm2/s/Ang\n')
 
@@ -2021,6 +2020,13 @@ def clean(places=()):
         clean_target(places)
 
 
+def combined_exposures(folder):
+    """The headers of the exposures that were combined, in the work folder."""
+    # Each one has a c1 file
+    return [fits.getheader(f) for f in sorted(
+        glob(os.path.join(escape(folder), 'trm', 'sci*c1.fits')))]
+
+
 def finished_name(header, folder):
     """The name of the finished files, without their ends: <object>-SALT-<night>.
 
@@ -2109,9 +2115,11 @@ def clean_target(places):
         if os.path.exists(errorfile):
             os.remove(errorfile)             # it belongs to an earlier spectrum
     with open(textfile, 'w') as fout:
+        fout.write('# %s\n# %s\n#\n' % (
+            finalplot.full_title(header['OBJECT'].strip(), header,
+                                 combined_exposures('.')), finalplot.reduction(header)))
         fout.write(TEXT_HEADER if error is not None else
                    TEXT_HEADER.rpartition(' ')[0] + '\n')
-        fout.write('# %s\n' % finalplot.reduction(header))
         if error is None:
             for pair in zip(wave, cleaned):
                 fout.write('%.4f  %.4E\n' % pair)
@@ -2230,9 +2238,7 @@ def plot(savedfolder):
                    'star, the telluric stage makes final.fits).' % filename)
         return
     header = fits.getheader(filename)
-    # The exposures that were combined: each one has a c1 file
-    exposures = [fits.getheader(f) for f in sorted(
-        glob(os.path.join(escape(workdir), 'trm', 'sci*c1.fits')))]
+    exposures = combined_exposures(workdir)
     name = finished_name(header, workdir)
     wave = fitshdr_to_wave(header)
     flux = fits.getdata(filename).astype(float)
