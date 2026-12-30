@@ -55,10 +55,12 @@ finished reductions.
 import argparse
 import functools
 import os
+import pwd
 import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -91,6 +93,9 @@ import standards
 import tracerepair
 import uncertainty
 import wavecheck
+
+# In the headers and on the plots. The same as the newest version in the README
+VERSION = '1.3'
 
 # Line lists, standard stars and the extinction curve
 # (realpath, so that the script also works through a link)
@@ -126,7 +131,8 @@ allstages = list(STAGES)
 # Warn if the scaling between spectra is less certain than this (0.05 is 5%)
 UNCERTAIN_SCALE = 0.05
 
-# The first line of the text file with the finished spectrum
+# The first line of the text file with the finished spectrum. Some programs take the names of
+# the columns from it, so other comments come after it
 TEXT_HEADER = ('# wavelength_air_Ang flux_erg/cm2/s/Ang '
                'uncertainty_erg/cm2/s/Ang\n')
 
@@ -223,6 +229,22 @@ def tofits(filename, data, hdr=None, overwrite=False):
     """Write one array to a FITS file."""
     fits.PrimaryHDU(data, header=hdr).writeto(
         filename, overwrite=overwrite, output_verify='ignore')
+
+
+def record_reduction(header):
+    """Write in a header when and by whom it was reduced, and with which version.
+
+    The plot shows this, also if that is made later or on another computer.
+    """
+    try:
+        user = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:                             # an account without a name
+        user = 'unknown'
+    header[finalplot.REDUCED] = (time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()),
+                                 'Reduction finished (UTC)')
+    header[finalplot.REDUCER] = ('%s@%s' % (user, socket.gethostname().split('.')[0]),
+                                 'Reduced by')
+    header[finalplot.PIPELINE] = ('rusalt_claude ' + VERSION, 'Reduced with')
 
 
 def error_file(filename):
@@ -1833,6 +1855,7 @@ def telluric(stdsfolder):
         scale, shift = 1.0, 0.0
     telcorr = np.interp(waves, scale * telwave + shift, telspec)
     corrected = spec / telcorr
+    record_reduction(hdr)
     tofits('final.fits', corrected, hdr=hdr, overwrite=True)
 
     error = read_uncertainty('sci_com.fits')
@@ -2066,6 +2089,7 @@ def clean_target(places):
         cleaning.plot('clean.png', header['OBJECT'], edits)
     chosen = edits.numbers()
     cleaned, done = edits.result()
+    record_reduction(header)
     header['CLEANED'] = (int((done > 0).sum()), 'Pixels replaced by clean')
     for number in chosen:
         header['HISTORY'] = 'clean: ' + edits.text(number)
@@ -2087,6 +2111,7 @@ def clean_target(places):
     with open(textfile, 'w') as fout:
         fout.write(TEXT_HEADER if error is not None else
                    TEXT_HEADER.rpartition(' ')[0] + '\n')
+        fout.write('# %s\n' % finalplot.reduction(header))
         if error is None:
             for pair in zip(wave, cleaned):
                 fout.write('%.4f  %.4E\n' % pair)

@@ -24,6 +24,8 @@ TELLURIC = [(6865., 6950.), (7590., 7700.)]
 ROUND = 100.0
 # In a slit wider than this (arcsec), the light of a star does not fill the slit
 WIDE_SLIT = 2.0
+# The keywords that say when, by whom and with what it was reduced
+REDUCED, REDUCER, PIPELINE = 'REDUCED', 'REDUCER', 'PIPELINE'
 # The FWHM of a line at each wavelength (A), and the signal to noise ratio of a
 # resolution element. Both can be None
 Quality = collections.namedtuple('Quality', 'width signal')
@@ -224,6 +226,22 @@ def summary(header, exposures, wave, flux, error, quality=UNKNOWN):
     return [[row for row in column if row[1]] for column in columns]
 
 
+def reduction(header):
+    """When and by whom the spectrum was reduced, and with which version, as text.
+
+    Versions before 1.3 did not record this.
+    """
+    when, who, what = [text(header, key) for key in (REDUCED, REDUCER, PIPELINE)]
+    if not when and not who and not what:
+        return 'Reduced with rusalt_claude (date, user and version were not recorded)'
+    words = ['Reduced']
+    if when:
+        words.append(when[:16].replace('T', ' ') + ' UTC')
+    if who:
+        words.append('by ' + who)
+    return ' '.join(words + ['with ' + (what or 'rusalt_claude')])
+
+
 def wavelength_limits(wave):
     """The first and last wavelength of the plot, as round numbers."""
     return (ROUND * np.floor(wave[0] / ROUND + 1e-6),
@@ -340,6 +358,8 @@ def make(filenames, title, name, wave, flux, error, header, exposures,
                     color=INK, va='center', parse_math=False)
         figure.text(0.975, 0.955, name, fontsize=10, color=GREY, va='center',
                     ha='right', parse_math=False)
+        figure.text(0.975, 0.014, reduction(header), fontsize=8.5, color=GREY,
+                    va='center', ha='right', parse_math=False)
         bottom = 0.910
         for left, indent, rows in zip((0.075, 0.385, 0.70), (0.105, 0.105, 0.095),
                                       summary(header, exposures, wave, flux, error,

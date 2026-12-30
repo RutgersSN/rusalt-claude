@@ -2,6 +2,7 @@
 """The plot of the finished spectrum. Needs no IRAF and no display."""
 import os
 import sys
+import types
 
 import numpy as np
 import pytest
@@ -395,3 +396,45 @@ def test_only_noise_averages_out(exposures):
     assert snr(GRID, flux, fringes, width) == pytest.approx(9.5, rel=0.02)
     np.savetxt(exposures / 'flx' / 'scales.dat', [1.0])      # not of these spectra
     assert snr(GRID, flux, noise, width) is None
+
+
+def account(monkeypatch, name):
+    monkeypatch.setattr(rusalt_claude.pwd, 'getpwuid',
+                        lambda _: types.SimpleNamespace(pw_name=name))
+
+
+def test_when_by_whom_and_with_what_it_was_reduced(monkeypatch):
+    account(monkeypatch, 'me')
+    monkeypatch.setenv('USER', 'iraf')           # PyRAF needs it, so it can be made up
+    monkeypatch.setattr(rusalt_claude.socket, 'gethostname', lambda: 'here.rutgers.edu')
+    monkeypatch.setattr(rusalt_claude.time, 'gmtime', lambda: (
+        2026, 12, 30, 23, 20, 5, 2, 364, 0))
+    header = fits.Header(COMBINED)
+    rusalt_claude.record_reduction(header)
+    expected = ('Reduced 2026-12-30 23:20 UTC by me@here with rusalt_claude ' +
+                rusalt_claude.VERSION)
+    assert finalplot.reduction(header) == expected
+    # Later and elsewhere, it is still that of the reduction
+    account(monkeypatch, 'other')
+    assert finalplot.reduction(header) == expected
+
+
+def test_a_computer_without_a_user_name(monkeypatch):
+    def fail(_):
+        raise KeyError('uid')
+    monkeypatch.setattr(rusalt_claude.pwd, 'getpwuid', fail)
+    header = fits.Header()
+    rusalt_claude.record_reduction(header)
+    assert 'by unknown@' in finalplot.reduction(header)
+
+
+def test_an_earlier_reduction_does_not_get_a_guess():
+    text = finalplot.reduction(fits.Header(COMBINED))
+    assert 'not recorded' in text and 'UTC' not in text and '1.' not in text
+
+
+def test_the_version_is_the_newest_in_the_readme():
+    readme = os.path.join(os.path.dirname(rusalt_claude.__file__), 'README.md')
+    with open(readme, encoding='utf-8') as lines:
+        newest = next(line for line in lines if line.startswith('### Version '))
+    assert newest.split()[2] == rusalt_claude.VERSION
