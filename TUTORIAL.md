@@ -332,22 +332,24 @@ reduction with only original frames, such as `mbxgpP202612210067.fits`, without 
 On 20261221 there were four of SN2026ahvu, and an arc for each grating angle. **You need the arcs
 too**, because the pipeline works out the wavelengths from them.
 
-Put all of them in the folder of the night. A quicklook should be quick, so ask for no questions:
+Put all of them in the folder of the night, and start the pipeline as usual:
 
 ```
 cd ..
 mkdir 20261221
 mv mbxgpP20261221*.fits 20261221/
 cd 20261221
-rusalt_claude.py --noninteractive
+rusalt_claude.py
 ```
 
-It takes about a minute. The flux calibration uses the saved standard star from the closest
+The wavelengths are worked out without questions. After that it asks the same as in
+[example 1](#1-a-target-and-its-standard-star): you set the extraction of each frame in `apall`,
+and decide about the sky lines and the cleaning. The flux calibration uses the saved standard star from the closest
 night, so [reduce one](#3-a-standard-star-observed-on-its-own) before.
 
-> `--noninteractive` always extracts the **brightest** object on the slit. If yours is not the
-> brightest, leave it out, and [choose the object](#is-it-the-right-object) yourself. The
-> wavelengths are still worked out without questions.
+> **In a hurry?** `rusalt_claude.py --noninteractive` asks nothing at all, and takes about a minute.
+> It always extracts the **brightest** object on the slit, so do not use it if yours is
+> [not the brightest](#is-it-the-right-object).
 
 For each arc, you see how well that went:
 
@@ -390,7 +392,7 @@ if needed.
 
 ![The quicklook spectrum of SN2026ahvu](tutorial/quicklook.png)
 
-This was made without a single question. The wiggles from 8500 to 9000 A are fringes of the
+This was made with `--noninteractive`, without a single question. The wiggles from 8500 to 9000 A are fringes of the
 detector.
 
 **When the archive arrives**, reduce the night again as in [example 1](#1-a-target-and-its-standard-star),
