@@ -170,9 +170,11 @@ def plot(filename, title, result):
     top.plot(wave, curve, ':', color=colours[0], lw=1.2)
     top.plot(wave[inside], curve[inside], '-', color=colours[0], lw=1.2,
              label="SALT's solution minus ours (dotted: no arc lines there)")
-    for name, colour, offsets in zip(("SALT's", 'ours'), colours,
-                                     result['line_offsets']):
-        top.plot(lines, offsets, 'o', color=colour, ms=5, label='arc lines, %s' % name)
+    # Both rms are of the same lines, so they can be compared
+    for name, colour, offsets, rms in zip(("SALT's", 'ours'), colours,
+                                          result['line_offsets'], result['line_rms']):
+        top.plot(lines, offsets, 'o', color=colour, ms=5,
+                 label='arc lines, %s: rms %.2f A' % (name, rms))
     top.set_title(title, loc='left', color=arcwave.INK)
     top.set_xlabel('wavelength (A, in air)')
     top.set_xlim(wave[0], wave[-1])
@@ -180,9 +182,10 @@ def plot(filename, title, result):
     limit = max(1.0, 1.15 * np.abs(curve).max())
     top.set_ylim(-limit, limit)
 
-    for name, colour, offsets in zip(("SALT's", 'ours'), colours,
-                                     result['slit_offsets']):
-        slit.plot(offsets, result['row'], '.', color=colour, ms=3, label=name)
+    for name, colour, offsets, rms in zip(("SALT's", 'ours'), colours,
+                                          result['slit_offsets'], result['slit_rms']):
+        slit.plot(offsets, result['row'], '.', color=colour, ms=3,
+                  label=name if rms is None else '%s: rms %.2f A' % (name, rms))
     slit.set_title('Arc lines along the slit, relative to its middle', loc='left',
                    fontsize=10, color=arcwave.INK)
     slit.set_xlabel('offset from the true wavelength (A)')
@@ -198,7 +201,9 @@ def plot(filename, title, result):
                 sky.plot(found[which, 1], found[which, 2], 'o', color=colour,
                          mfc=face, ms=5, label=label)
     if len(result['sky'][0]):
-        sky.legend(frameon=False, loc='best')
+        sky.legend(frameon=False, loc='best', alignment='left',
+                   title="rms, whole slit: SALT's %.2f A, ours %.2f A" % tuple(
+                       result['sky_rms']))
     else:
         sky.text(0.5, 0.6, 'no sky lines could be measured', ha='center',
                  color=grey, transform=sky.transAxes)

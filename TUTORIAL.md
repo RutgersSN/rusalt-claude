@@ -123,8 +123,8 @@ frame, the sky lines are compared with their true wavelengths:
 
 ![Offsets of the sky lines and the possible corrections](tutorial/skylines.png)
 
-(This plot is of a frame of example 2.) In the lower plot, the suggested line should follow the
-black points. The red crosses are measurements that are ignored. In the grey parts there are no
+(This plot is of a frame of example 2, with SALT's wavelengths.) In the lower plot, the suggested line should follow the
+black points, and the legend says which rms (in A) each correction leaves. The red crosses are measurements that are ignored. In the grey parts there are no
 sky lines to use, so the correction there is a guess. Press Return if it looks reasonable, or
 type `keep` if the points are too scattered to trust.
 
