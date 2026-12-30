@@ -14,9 +14,9 @@ _progress() {
         case $file in
         *.log)
             detail=$(tail -n 5 "$file" 2> /dev/null | tr -cd '[:print:]\n' |
-                     sed -e 's/^ *//' -e '/^$/d' | tail -n 1)
-            # The name of the file is at the end
-            if [ ${#detail} -gt 60 ]; then detail="...${detail: -57}"; fi ;;
+                     # Only the names, without folders and options
+                     sed -E -e 's#/[^ ]*/##g' -e 's/ +-[^ ]*//g' -e 's/^ +//' -e '/^$/d' |
+                     tail -n 1 | cut -c 1-60) ;;
         ?*)
             size=$(wc -c 2> /dev/null < "$file" | tr -d ' ')
             if [ -n "$size" ]; then detail="$((size / 1000000)) MB"; fi ;;

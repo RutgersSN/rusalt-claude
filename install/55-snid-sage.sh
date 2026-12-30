@@ -33,7 +33,9 @@ SH
 
 export SNID_SAGE_TEMPLATE_DIR="$CONDA_PREFIX/share/snid-sage/templates"
 export SNID_SAGE_STATE_DIR="$HOME/.snid_sage"
-snid-sage-download-templates       # does nothing if they are already there
+source "$(dirname "${BASH_SOURCE[0]}")/progress"
+echo "Getting the templates of SNID-SAGE"
+with_progress "" snid-sage-download-templates       # does nothing if they are already there
 if [ ! -s "$SNID_SAGE_TEMPLATE_DIR/template_index.json" ]; then
     echo "SNID-SAGE: the templates did not download" >&2
     exit 1

@@ -18,7 +18,7 @@ sys.exit(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest() != sys.argv[
                "$file" "$sum"; then
             return 0
         fi
-        echo "That did not give the expected file"
+        echo "That did not work. If there is another address, that is next"
     done
     return 1
 }
