@@ -14,8 +14,8 @@ details of every [stage](README.md#stages), [option](README.md#options) and [out
 file](README.md#output-files).
 
 > **Check that you extract the right object, in every frame.** There is usually a bright star on
-> the slit too, put there on purpose to align it. The program first picks the brightest object,
-> which can be that star:
+> the slit too, put there on purpose to align it. The program first picks the object
+> nearest row 500, where the target usually is, but that can be wrong:
 > [how to choose another object](#is-it-the-right-object).
 
 ## Before you start
@@ -141,7 +141,7 @@ measured.
 
 | Question or plot | What to do |
 | --- | --- |
-| `Find apertures?`, `Resize apertures?`, `Edit apertures?` | Return, three times, in the terminal |
+| `Recenter apertures?`, `Resize apertures?`, `Edit apertures?` | Return, three times, in the terminal |
 | The plot above | **Is the bracket on your target?** [Fix it](#is-it-the-right-object) if not. Then type `q` in the plot |
 | `Trace apertures?`, `Fit traced positions interactively?`, `Fit curve to aperture 1 interactively?` | Return, three times |
 | The trace, shown below | The curve should follow the crosses. Then type `q` |
@@ -244,17 +244,17 @@ only extracted, in counts. After you have reduced a standard star, continue with
 
 ### Is it the right object?
 
-`apall` first picks the brightest object on the slit. If that is the alignment star, it is usually
-the brightest in all frames of the night. The finished spectrum then looks fine, but it is of the
-wrong object. So check the first plot of `apall` for every frame:
+The pipeline starts `apall` on the object nearest row 500, because the target is usually near there
+with 4-pixel binning along the slit. That goes wrong if the target is somewhere else, if it is too
+faint to be found, or if its host galaxy has a peak that is nearer to row 500. The finished spectrum
+can then look fine, but it is of the wrong object. So check the first plot of `apall` for every frame:
 
 ![The other star is chosen at the left, and the supernova at the right](tutorial/wrong_star.png)
 
 The bracket marks the object that will be extracted: the other star at the left, and the supernova
-at the right, after the fix. Its row is `center`, at the bottom. With 4-pixel binning along the
-slit, the target is usually near row 500. The finding chart shows what else is on the slit. The
-pipeline also warns you if there is more than one bright object, or if the extracted one is far
-from the usual row.
+at the right. Its row is `center`, at the bottom. The finding chart shows what else is on the slit.
+The pipeline also prints the rows of the objects that it found, and warns you if the extracted one is
+far from row 500.
 
 To choose another object, in that plot:
 
@@ -266,8 +266,11 @@ To choose another object, in that plot:
 4. Type `q`, and continue as usual.
 
 If you notice it later, extract again with `rusalt_claude.py --stages extract+`. `apall` remembers
-your earlier choice, so its first question is then `Recenter apertures?`. Do not use
-`--noninteractive` if another object is brighter, because it always takes the brightest one.
+your earlier choice, so it does not start on the object nearest row 500 again. Do not use `--noninteractive` for the
+first extraction if that object is not your target.
+
+If your target is too faint to be traced, for example on top of a bright galaxy, you can
+[use the trace of the alignment star](README.md#a-faint-target-trace-the-alignment-star).
 
 ### Cleaning a fainter target
 
@@ -380,8 +383,8 @@ and decide about the sky lines and the cleaning. The flux calibration uses the s
 night, so [reduce one](#3-a-standard-star-observed-on-its-own) before.
 
 > **In a hurry?** `rusalt_claude.py --noninteractive` asks nothing at all, and takes about a minute.
-> It always extracts the **brightest** object on the slit, so do not use it if yours is
-> [not the brightest](#is-it-the-right-object).
+> It always extracts the object **nearest row 500**, so do not use it if that is
+> [not your target](#is-it-the-right-object).
 
 For each arc, you see how well that went:
 

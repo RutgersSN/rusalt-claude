@@ -1,8 +1,8 @@
-"""Find the bright objects on the slit, and check that the target was extracted.
+"""Find the objects on the slit, choose the target, and check that it was extracted.
 
-apall picks the brightest object by itself.  That is often not the target, because a
-bright star is usually put on the slit for alignment.  Nothing is chosen here: the
-messages only say where the objects are, and which one was extracted.
+apall by itself picks the brightest object.  That is often not the target, because a
+bright star is usually put on the slit for alignment.  So apall is started on the
+object nearest the row where the target usually is.  It can be changed there.
 
 Rows are without binning in the constants, and in the binning of the frame, counted
 from 1 as in apall and ds9, everywhere else.
@@ -53,25 +53,61 @@ def bright(objects):
     return [item for item in objects if item[1] >= BRIGHT * objects[0][1]]
 
 
+def level(height, brightest):
+    """Text that says how bright an object is."""
+    if height == brightest:
+        return 'the brightest'
+    percent = 100 * height / brightest
+    return '%.0f%% as bright' % percent if percent >= 1 else 'less than 1% as bright'
+
+
 def describe(objects, brightest):
     """Text with the rows of objects, and how bright they are."""
-    def level(height):
-        if height == brightest:
-            return 'the brightest'
-        percent = 100 * height / brightest
-        return ('%.0f%% as bright' % percent if percent >= 1 else
-                'less than 1% as bright')
-    return ', '.join('row %d (%s)' % (row, level(height)) for row, height in objects)
+    return ', '.join('row %d (%s)' % (row, level(height, brightest))
+                     for row, height in objects)
 
 
-def before_extraction(name, objects, ybin):
-    """A warning if there is more than one bright object on the slit, or None."""
-    if not objects or len(bright(objects)) < 2:
-        return None
-    return ('%s has %d bright objects on the slit: %s. The target is usually near '
-            'row %d. Check that apall extracts the target, and not the alignment star.'
-            % (name, len(bright(objects)), describe(bright(objects), objects[0][1]),
-               expected_row(ybin)))
+def nearest(objects, ybin):
+    """The object nearest the row where the target usually is, or None without any."""
+    return min(objects, key=lambda item: abs(item[0] - expected_row(ybin)), default=None)
+
+
+def before_extraction(name, chosen, objects, ybin):
+    """Text that says which object was chosen, and what else is on the slit."""
+    expected = expected_row(ybin)
+    if chosen is None:
+        return ('%s: no clear object was found on the slit, so apall looks for the '
+                'brightest one itself. The target is usually near row %d.'
+                % (name, expected))
+    text = '%s: starting on the object nearest row %d, at %s.' % (
+        name, expected, describe([chosen], objects[0][1]))
+    others = [item for item in objects if item != chosen
+              and (item in bright(objects) or is_near(item[0], ybin))]
+    if others:
+        text += ' Also on the slit: %s.' % describe(others, objects[0][1])
+    if not is_near(chosen[0], ybin):
+        text += (' Nothing was found within %d rows of row %d, so the target may be too '
+                 'faint to be found.' % (NEAR // ybin, expected))
+    return text
+
+
+def aperture_entry(name, row, columns):
+    """An entry for apall's database: an aperture at this row, that is not traced yet.
+
+    It is what apall itself makes with the parameters in extract.
+    """
+    middle = columns // 2
+    lines = ['begin\taperture %s 1 %d. %g' % (name, middle, row),
+             '\timage\t%s' % name, '\taperture\t1', '\tbeam\t1',
+             '\tcenter\t%d. %g' % (middle, row),
+             '\tlow\t%d. -5.' % (1 - middle), '\thigh\t%d. 5.' % (columns - middle),
+             '\tbackground', '\t\txmin -200.', '\t\txmax 200.',
+             '\t\tfunction legendre', '\t\torder 5', '\t\tsample -200:-50,50:200',
+             '\t\tnaverage -10', '\t\tniterate 5', '\t\tlow_reject 3.',
+             '\t\thigh_reject 3.', '\t\tgrow 0.', '\taxis\t2',
+             # The trace: a Legendre polynomial of order 1, which is 0 everywhere
+             '\tcurve\t5', '\t\t2.', '\t\t1.', '\t\t1.', '\t\t%d.' % columns, '\t\t0.']
+    return '\n'.join(lines) + '\n\n'
 
 
 def after_extraction(name, row, objects, ybin):

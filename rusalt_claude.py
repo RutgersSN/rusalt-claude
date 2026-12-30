@@ -1359,8 +1359,10 @@ def extract(xsub=False):
     2 sky, 3 error, 4 arc spectrum from the same rows.  With xsub, the
     sky-subtracted frames in fxb/ are used instead of fix/.
 
-    apall picks the brightest object, which can be the alignment star, so there is a
-    warning about other bright objects, and about a row far from the usual one.
+    apall by itself picks the brightest object, which can be the alignment star. So for
+    a target it is started on the object nearest the usual row, unless it already has an
+    aperture for the frame from an earlier time. Standard stars are the brightest
+    object. There is a warning if the extracted row is far from the usual one.
     """
     folder = 'fxb' if xsub else 'fix'
     if xsub:
@@ -1375,9 +1377,7 @@ def extract(xsub=False):
             runlog.say('Extracting the standard star in %s without asking' % f)
         ybin = saltwave.binning(fits.getheader(f))[1]
         objects = slitobjects.find(fits.getdata(f, 'SCI'), ybin)
-        several = slitobjects.before_extraction(os.path.basename(f), objects, ybin)
-        if several:
-            runlog.say('WARNING: ' + several)
+        reference = '' if isstdstar(f) else starting_aperture(f, objects, ybin)
         ds9 = ds9display(f.replace(folder, 'fxb')) if asking else None
 
         fits.setval(f, 'DISPAXIS', extname='SCI', value=1)
@@ -1388,6 +1388,7 @@ def extract(xsub=False):
         iraf.flpr()
         try:
             iraf.apall(input=f + '[SCI]', output=outname[:-len('.fits')],
+                       references=reference,
                        interactive='yes' if asking else 'no',
                        review='no', line='INDEF', nsum=-1000, lower=-5, upper=5,
                        b_function='legendre', b_order=5,
@@ -1423,6 +1424,29 @@ def extract(xsub=False):
                  'target with m.' % (
                      '' if interactive else ' without --noninteractive',
                      ' with --interactive-standards' if isstdstar(f) else ''))
+
+
+def starting_aperture(f, objects, ybin):
+    """Put an aperture on the object nearest the usual row, where apall starts.
+
+    Returns the name of its entry in apall's database. It is empty if apall already has
+    an aperture for this frame, or if there is no object: then apall does as usual.
+    """
+    name = os.path.basename(f)
+    saved = 'database/ap' + f[:-len('.fits')].replace('/', '_') + '_SCI_'
+    if os.path.exists(saved):
+        runlog.say('%s: starting from the aperture of the last time. To let the '
+                   'pipeline choose again, delete %s' % (name, saved))
+        return ''
+    chosen = slitobjects.nearest(objects, ybin)
+    runlog.say(slitobjects.before_extraction(name, chosen, objects, ybin))
+    if chosen is None:
+        return ''
+    os.makedirs('database', exist_ok=True)
+    with open('database/apstart', 'w') as entry:
+        entry.write(slitobjects.aperture_entry(
+            'start', chosen[0], fits.getheader(f, 'SCI')['NAXIS1']))
+    return 'start'
 
 
 def extract_arc(f):
@@ -2031,8 +2055,8 @@ def make_parser():
     group = parser.add_argument_group('questions')
     group.add_argument(
         '--noninteractive', action='store_true',
-        help='Ask nothing: reduce all objects, let apall find and trace the '
-        'brightest object by itself, use our own wavelengths if they are reliable, do '
+        help='Ask nothing: reduce all objects, extract the object nearest the usual '
+        'row of the target, use our own wavelengths if they are reliable, do '
         'not correct them with sky lines, use the original of a frame if SALT\'s '
         'cosmic ray cleaning has cut into the target, and make all changes of the '
         'clean stage. --wavelengths, --skylines and --cosmics change that.')

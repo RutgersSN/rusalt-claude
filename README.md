@@ -222,15 +222,21 @@ repeat it by hand:
 
 #### Is it the right object?
 
-`apall` picks the brightest object on the slit by itself. That can be the bright star that
-was put on the slit for alignment. The target is usually near row 500 with 4 pixel binning
-along the slit (row 1000 with 2 pixel binning). The pipeline never changes the choice, but
-prints a warning:
+A bright star is often put on the slit for alignment, and it can be brighter than the target. So
+`apall` is started on the object **nearest row 500**, where the target usually is with 4 pixel
+binning along the slit (row 1000 with 2 pixel binning). Standard stars are an exception: there
+it is the brightest object. For each frame, the pipeline prints which object it chose, and which
+others are on the slit:
 
-- **Before `apall` starts**, if there is more than one bright object, with their rows. An
-  object counts if it has at least 10% of the height of the brightest one.
-- **After the extraction**, if the extracted object is more than 25 rows (13 arcseconds)
-  from the usual row. This one is repeated at the end of the run.
+- **Objects are peaks** along the slit. A galaxy counts too, if it has a peak. So if the host
+  galaxy is nearer to row 500 than the target, or the target is too faint to be found, the choice
+  is wrong. If nothing is found at all, `apall` looks for the brightest object itself.
+- **After the extraction** there is a warning if the extracted object is more than 25 rows
+  (13 arcseconds) from the usual row. It is repeated at the end of the run.
+- **An aperture from an earlier time is kept.** When you repeat `extract`, `apall` starts from
+  that one. To let the pipeline choose again, delete the file of that frame in `database/`,
+  such as `database/apfix_sci13.25fix0061_SCI_`. This matters for work folders of version 1.2 or
+  earlier, where the saved aperture can be on the alignment star.
 
 To choose the target yourself, repeat `extract+` without `--noninteractive`. Answer `yes` when
 `apall` asks to edit the apertures. In the plot, point at the wrong aperture and press `d` to
@@ -238,6 +244,18 @@ delete it, then point at the peak of the target and press `m` to mark it, and `q
 marks nothing, the cursor was too far from the peak: there is no message, so move closer (within a
 few rows) and press it again. The limits are at the top of `slitobjects.py`.
 
+#### A faint target: trace the alignment star
+
+If the target is too faint to follow along the spectrum, for example on top of a bright galaxy,
+use the trace of the alignment star. This takes two runs for a frame:
+
+1. With `--stages extract`, delete the aperture with `d` and mark the star with `m`. Go on as
+   usual, and trace it. The warning that the wrong object was extracted is right this time.
+2. With `--stages extract+`, `apall` starts from that aperture. Edit it: point at the target and
+   press `s` to shift the aperture there. Answer `no` if asked to center it, unless the target has
+   a clear peak. Set the width with `z`, or with `l` and `u` at its lower and upper edges, and check
+   the lines for the sky at the bottom. Then press `q`, and answer **`no`** to `Trace apertures?`.
+   The trace of the star is kept, at the row of the target.
 ## Stages
 
 Each stage writes to its own folder in the [work folder](#run) and leaves the earlier ones as
@@ -281,7 +299,7 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | `--object NAME` | Reduce only this object. Add the night if it has several work folders: `SN2026ahvu-20261109` |
 | `--stages STAGES` | `all` (the default), one stage, a list (`extract,split1d`), a range (`lax-extract`), or a stage and all after it (`extract+`). See [Stages](#stages) |
 | **Questions** | |
-| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the brightest object by itself ([check that it is the target](#is-it-the-right-object)), [our own wavelengths](#salts-wavelengths-or-our-own) are used if they are reliable and not corrected with sky lines, the original of a frame is used if [SALT's cosmic ray cleaning cut into the target](#checking-salts-cosmic-ray-cleaning), and `clean` makes all its changes. `--wavelengths`, `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
+| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the object nearest row 500 by itself ([check that it is the target](#is-it-the-right-object)), [our own wavelengths](#salts-wavelengths-or-our-own) are used if they are reliable and not corrected with sky lines, the original of a frame is used if [SALT's cosmic ray cleaning cut into the target](#checking-salts-cosmic-ray-cleaning), and `clean` makes all its changes. `--wavelengths`, `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
 | `--interactive-standards` | Extract standard stars interactively too |
 | **Standard stars** | |
 | `--stdfolder FOLDER` | Use this standard star: its name in `work/`, the folder in which it was reduced, or a saved one such as `standards/20261109.900`. The default is the star reduced in the same run, or else the best saved one |
@@ -367,7 +385,7 @@ of 13.25. Arcs start with `arc`.
 | `lax/` | `lax` | The same, with the cosmic rays in the extension `CRM`. In `SCI` they have a large negative value |
 | `fix/` | `fixpix` | `nrm/` with the cosmic rays replaced. This is what `extract` uses |
 | `fxb/` | `fixpix` | `bkg/` with the cosmic rays replaced. This is what `ds9` shows, and `--xsub` uses |
-| `database/` | `extract` | The apertures and traces of `apall`: `apfix_*` for spectra, `apnrm_*` for arcs |
+| `database/` | `extract` | The apertures and traces of `apall`: `apfix_*` for spectra, `apnrm_*` for arcs, and `apstart` for where `apall` starts |
 | `x1d/` | `extract`, `split1d` | The extracted spectra in counts, one file for each frame and one for each chip |
 | `std/` | `stdsensfunc` | Standard stars: the sensitivity curves, as text |
 | `flx/` | `fluxcal`, `speccombine` | The flux calibrated chips. `scales.dat` has the numbers by which `speccombine` divides them, in the order of the file names |
@@ -682,7 +700,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `wavecheck.py` | Compares SALT's wavelength solution with our own |
 | `skywave.py` | Compares wavelengths with sky lines and corrects them |
 | `slitlight.py` | Measures the light lost along the slit from sky lines |
-| `slitobjects.py` | Finds the bright objects on the slit, for the [warnings](#is-it-the-right-object) about them |
+| `slitobjects.py` | Finds the objects on the slit, and [chooses the target](#is-it-the-right-object) |
 | `cosmics.py` | Checks SALT's cosmic ray cleaning |
 | `cleaning.py` | Removes residuals and spikes from the final spectrum |
 | `irafwindow.py` | Keeps PyRAF's window from ignoring the keyboard |
@@ -825,12 +843,14 @@ basis of `rusalt_claude`.
 
 By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
 
+- **The object nearest row 500 is extracted**, and not the brightest one, which can be the
+  alignment star. You can still [choose another](#is-it-the-right-object) in `apall`. The first
+  question of `apall` is now `Recenter apertures?` instead of `Find apertures?`. Standard stars
+  are extracted as before.
 - **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
   finished reductions. `install.sh` adds the command to the environment.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
-
-The reductions themselves are the same as in version 1.2.
 
 ### Version 1.2 (2026 December 30)
 
