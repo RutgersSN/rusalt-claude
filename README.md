@@ -358,6 +358,7 @@ spectrum that combines several exposures:
 
 | In the summary | Meaning |
 | --- | --- |
+| Date in the title | The UT date on which the first exposure started. After midnight UT it is one day later than the night in the file name |
 | RA, Dec | Of the target, not of where the telescope pointed |
 | Position angle | Of the slit, for the exposure with the smallest grating angle |
 | Observed (UTC) | From the start of the first exposure to the end of the last one |
@@ -366,6 +367,7 @@ spectrum that combines several exposures:
 | Airmass | Average over the exposures |
 | Signal/noise | The median over the spectrum of the flux divided by its uncertainty, for one pixel |
 | Grating angles | All that were combined. `(2x)` means that there were two exposures at this angle |
+| Sampling | The step in wavelength from one pixel of the spectrum to the next. These are binned pixels, and the binning is in brackets: in wavelength, and along the slit |
 
 To make the plot again, or for a night that you reduced with an earlier version, run
 `rusalt_claude.py --stages plot` in the folder of the night. This takes a few seconds, does
