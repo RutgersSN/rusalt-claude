@@ -87,9 +87,31 @@ You are only asked this if it did, which mostly happens to bright targets:
 The narrow dips in orange are not in the original frame, in blue, so they are false. Press
 Return to use the original.
 
+### Which wavelengths?
+
+The archive has SALT's wavelengths. The pipeline also works them out from the same arcs by
+itself, and compares the two. There is one question for each grating angle:
+
+```
+  rms from the true wavelengths (A)        SALT's        ours
+    arc lines, middle of the slit         0.51        0.23
+    arc lines, along the slit             1.13        0.10
+    sky lines, without their shift        0.90        0.22
+  Plot: work/SN2026ahvu/rec/sci13.25rec0061_waves.png
+  suggested: ours, because the sky lines fit it better
+  Which wavelengths do you want to use? ours, salt [ours]:
+```
+
+![SALT's wavelengths and ours, compared with arc lines and sky lines](tutorial/wavelengths.png)
+
+Every point should be at zero. SALT's, in orange, are off at the blue end (top) and towards the ends of the
+slit (bottom). Ours, in blue, should be closer to zero in all three plots. Press Return if they
+are. The README has [more about this](README.md#salts-wavelengths-or-our-own).
+
 ### Are the wavelengths right?
 
-For each frame, the sky lines are compared with their true wavelengths:
+The spectrograph bends a little between a frame and its arc, so small offsets are left. For each
+frame, the sky lines are compared with their true wavelengths:
 
 ```
   suggested: linear
@@ -396,7 +418,7 @@ This was made with `--noninteractive`, without a single question. The wiggles fr
 detector.
 
 **When the archive arrives**, reduce the night again as in [example 1](#1-a-target-and-its-standard-star),
-to get SALT's own calibration. The finished spectrum has the same name, so start in another folder if you want
+to get SALT's corrections and its cosmic ray cleaning. The finished spectrum has the same name, so start in another folder if you want
 to keep the quicklook.
 
 ## If something goes wrong

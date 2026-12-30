@@ -23,8 +23,8 @@ FRAME = re.compile(r'(mbxg?pP\d{12})(_\w+)?\.fits$')
 # What is needed from an archive
 WANTED = re.compile(r'(mbxg?pP\d{12}(_\w+)?\.fits|mRSSBpm\w*\.fits|.*\.json)$')
 # What is needed if it is only used for its wavelength solutions: these, the other
-# corrections of SALT, and the bad pixels
-SOLUTIONS = re.compile(r'(mRSSBpm\w*\.fits|.*\.json)$')
+# corrections of SALT, the bad pixels, and the arcs for solutions of our own
+SOLUTIONS = re.compile(r'(mbxg?pP\d{12}\.fits|mRSSBpm\w*\.fits|.*\.json)$')
 
 
 def frame_number(filename):
@@ -38,8 +38,8 @@ def unpack(archive, parent='.', solutions=False):
 
     They go to parent/<name of the archive>/product, which is returned. If that
     is there already, it is used as it is.  With solutions, only the files with
-    the wavelength solutions, SALT's other corrections and the bad pixels are copied, to
-    <name of the archive>/wavelengths.
+    the wavelength solutions, SALT's other corrections, the bad pixels and the original
+    arcs are copied, to <name of the archive>/wavelengths.
     """
     name = ARCHIVE.sub('', os.path.basename(archive))
     folder = os.path.join(parent, name)
@@ -67,9 +67,11 @@ def unpack(archive, parent='.', solutions=False):
                         not wanted.match(parts[-1]):
                     continue
                 # Only the file name is used, never the path in the archive
-                with tar.extractfile(member) as source, \
-                        open(os.path.join(partial, parts[-1]), 'wb') as target:
+                path = os.path.join(partial, parts[-1])
+                with tar.extractfile(member) as source, open(path, 'wb') as target:
                     shutil.copyfileobj(source, target)
+                if solutions and FRAME.match(parts[-1]) and not is_arc(path):
+                    os.remove(path)
                 count += parts[-1].endswith('.json' if solutions else '.fits')
     except (tarfile.TarError, EOFError, OSError) as error:
         shutil.rmtree(partial, ignore_errors=True)
@@ -81,6 +83,16 @@ def unpack(archive, parent='.', solutions=False):
             'RSS frames (mbxgpP*.fits)'))
     os.rename(partial, product)
     return product
+
+
+def is_arc(path):
+    """Is this frame an arc taken with a grating?"""
+    try:
+        header = fits.getheader(path)
+    except OSError:
+        return False
+    return str(header.get('OBSTYPE', '')).strip() == 'ARC' and \
+        str(header.get('GRATING', '')).startswith('P')
 
 
 def frames_in(folder):

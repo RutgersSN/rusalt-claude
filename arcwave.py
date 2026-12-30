@@ -455,7 +455,7 @@ INK, GREY, LIGHT = '#191919', '#666666', '#e4e4e4'
 BLUE, GREEN, ORANGE, RED = '#257de0', '#00b894', '#f47230', '#c62828'
 
 
-def _pyplot(filename):
+def pyplot(filename):
     """Matplotlib, without a window if the plot goes to a file."""
     import matplotlib
     if filename:
@@ -469,7 +469,7 @@ def plot_lines(filename, title, sol):
 
     Like plot_slit, this is for skywave.save_and_show.
     """
-    plt = _pyplot(filename)
+    plt = pyplot(filename)
     details, flux = sol['details'], np.maximum(sol['flux'], 0)
     nx, lines = sol['n'], details['line']
     pixel = np.arange(nx)
@@ -570,7 +570,7 @@ def _spread(waves, heights, wave, sol, xbin):
 
 def plot_slit(filename, title, sol):
     """Plot the curvature of the slit, what is left after the fit, and lines in 2D."""
-    plt = _pyplot(filename)
+    plt = pyplot(filename)
     data = fits.getdata(sol['file'], 'SCI').astype(float)
     ny, nx = data.shape
     details = sol['details']
@@ -653,7 +653,7 @@ def plot_sky(filename, title, sol, original, rectified):
     chosen = _spread(twave[peaks][seen], height[seen], wave, sol, xbin)
     if not chosen:
         return False
-    plt = _pyplot(filename)
+    plt = pyplot(filename)
     figure, axes = plt.subplots(2, len(chosen), layout='constrained', squeeze=False,
                                 figsize=(1.5 + 3 * len(chosen), 10))
     _cutouts(axes, original, rectified, sol, chosen)

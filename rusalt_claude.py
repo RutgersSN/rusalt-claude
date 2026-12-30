@@ -5,7 +5,9 @@ Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 
 Starts from the wavelength calibrated frames that SALT delivers
 (mbxgpP*_wr.fits), or from the original ones (mbxgpP*.fits) and SALT's wavelength
-solution.  If there is none yet, it is worked out from the arcs.  The final products are flux calibrated and telluric corrected spectra.
+solution.  We also work out our own from the arcs, which replaces SALT's if you want, or if
+there is none yet.  The final products are flux calibrated and telluric corrected
+spectra.
 
 This is the Python 3 successor of rusaltF.py, and still uses its method and much
 of its code.  IRAF is called through PyRAF.  See README.md for how to
@@ -17,7 +19,7 @@ and the log are in the folder where the pipeline was started.
 
 Stages, in order, with the folder in the work folder that each one writes:
 
-    sorting        rec/   collect the frames, all on SALT's wavelength scale
+    sorting        rec/   collect the frames, with SALT's wavelengths or our own
     skylines       wav/   compare the wavelengths with sky lines; correct if asked
     slitnormalize  nrm/   correct for light lost towards the ends of the slit
     background     bkg/   subtract the sky
@@ -37,8 +39,9 @@ Stages, in order, with the folder in the work folder that each one writes:
                           and .dat, in the folder where the pipeline was started
 
 The other modules are inputs.py (finding the frames), saltwave.py (SALT's
-wavelength solutions), arcwave.py (our own, from arcs), skywave.py (sky lines), slitlight.py (slit response),
-slitobjects.py (warnings about other objects on the slit), cosmics.py (check of SALT's
+wavelength solutions), arcwave.py (our own, from arcs), wavecheck.py (comparing
+the two), skywave.py (sky lines), slitlight.py (slit response), slitobjects.py
+(warnings about other objects on the slit), cosmics.py (check of SALT's
 cosmic ray cleaning), saltcal.py (sensitivity and flux calibration), scaling.py
 (matching the spectra to combine), uncertainty.py (their uncertainty), standards.py
 (saved standard stars), cleaning.py (removing residuals and spikes), runlog.py (the log
@@ -80,6 +83,7 @@ import slitlight
 import slitobjects
 import standards
 import uncertainty
+import wavecheck
 
 # Line lists, standard stars and the extinction curve
 # (realpath, so that the script also works through a link)
@@ -93,7 +97,7 @@ APPLY_SLIT_RESPONSE = True
 
 # The stages, in order, as --help describes them
 STAGES = {
-    'sorting': "collect the frames, on SALT's wavelength scale",
+    'sorting': "collect the frames, with wavelengths",
     'skylines': 'compare the wavelengths with sky lines; correct if asked',
     'slitnormalize': 'correct for light lost towards the ends of the slit',
     'background': 'subtract the sky',
@@ -422,7 +426,7 @@ def choose_standard(stdsfolder, savedfolder):
 
 def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname=None,
         wavesources=(), brightstar=False, xsub=False, fromoriginal=False,
-        skychoice='ask', cosmicchoice='ask', places=()):
+        skychoice='ask', cosmicchoice='ask', wavechoice='ask', places=()):
     """Run the chosen stages for one object, in its work folder.
 
     Each stage reads the output of the one before from a folder in the work folder
@@ -440,7 +444,7 @@ def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname
         print('\n===== %s =====' % stage)
         if stage == 'sorting':
             sorting(paths, objname, wavesources, fromoriginal,
-                    cosmicchoice)
+                    cosmicchoice, wavechoice)
         elif stage == 'skylines':
             skylines(skychoice)
         elif stage == 'lax':
@@ -498,6 +502,7 @@ def run_targets(targets, args, paths):
             if getattr(args, option):
                 command.append('--' + option.replace('_', '-'))
         for option, value in (('--cosmics', args.cosmics),
+                              ('--wavelengths', args.wavelengths),
                               ('--skylines', args.skychoice),
                               ('--clean-also', args.clean_also)):
             if value:
@@ -632,9 +637,9 @@ def write_rectified(outfile, data, primary, w1, dw, strips, reference, key):
         outfile, overwrite=True, output_verify='silentfix')
 
 
-def rectify_original(data, primary, sol, folders, name, compared=None):
+def correct_original(data, primary, folders, name, compared=None):
     """Give an original frame what SALT gives its _wr frames, except the cosmic
-    ray cleaning.
+    ray cleaning and the wavelengths. This changes data.
 
     name is its file. compared is SALT's _wr frame, if it is to be compared with that.
     """
@@ -647,7 +652,7 @@ def rectify_original(data, primary, sol, folders, name, compared=None):
         print("  %s: applying SALT's amplifier gain corrections to this original "
               'frame, %s' % (os.path.basename(name), why))
         saltwave.apply_gain(data, amps)
-    return saltwave.rectify(data, sol)
+    return data
 
 
 def count_cosmic_rays(data, crmask):
@@ -728,6 +733,30 @@ def matching_arc(frames, header, name):
         int(arc[-12:]) - int(name[-12:])))
 
 
+def solve_one_arc(arc, header, solutions, folders, solved):
+    """Our own wavelength solution from an arc, or None. solved keeps what was done.
+
+    header is of the frame it is for, and solutions can help with the first guess.
+    """
+    if arc not in solved:
+        print('%s: working out the wavelengths of this arc' % os.path.basename(arc))
+        solved[arc] = None
+        try:
+            sol = arcwave.solve(arc, solutions, folders)
+        except saltwave.WaveError as error:
+            print('  no solution: %s' % error)
+            return None
+        print('\n'.join(arcwave.describe(sol)))
+        plots = '%s/rec/arc%05.2frec%s' % (
+            workdir, float(header['GR-ANGLE']), inputs.frame_number(arc))
+        title = '%s, %s lamp' % (os.path.basename(arc), sol['lamp'])
+        arcwave.plot_lines(plots + '_lines.png', title, sol)
+        arcwave.plot_slit(plots + '_slit.png', title, sol)
+        print('  Plots: %s_lines.png and _slit.png' % plots)
+        solved[arc] = sol
+    return solved[arc]
+
+
 def solve_arc(name, header, frames, solutions, folders, solved, samenight=True):
     """Our own wavelength solution for a frame, from the arcs in frames, or None.
 
@@ -736,33 +765,73 @@ def solve_arc(name, header, frames, solutions, folders, solved, samenight=True):
     """
     best = None
     for arc in inputs.arcs_for(name, header, frames, samenight):
-        if arc not in solved:
-            print('%s: working out the wavelengths of this arc' %
-                  os.path.basename(arc))
-            try:
-                sol = arcwave.solve(arc, solutions, folders)
-            except saltwave.WaveError as error:
-                print('  no solution: %s' % error)
-                sol = None
-            solved[arc] = sol
-            if sol is not None:
-                print('\n'.join(arcwave.describe(sol)))
-                plots = '%s/rec/arc%05.2frec%s' % (
-                    workdir, float(header['GR-ANGLE']), inputs.frame_number(arc))
-                title = '%s, %s lamp' % (os.path.basename(arc), sol['lamp'])
-                arcwave.plot_lines(plots + '_lines.png', title, sol)
-                arcwave.plot_slit(plots + '_slit.png', title, sol)
-                print('  Plots: %s_lines.png and _slit.png' % plots)
-        sol = solved[arc]
+        sol = solve_one_arc(arc, header, solutions, folders, solved)
         if sol is not None and not sol['problems']:
             return sol
         best = best or sol
     return best
 
 
+def update_wavelengths(name, header, data, salt, frames, folders, solved, decided,
+                       choice, plotfile):
+    """Should SALT's wavelengths be replaced by our own, from the same arc?
+
+    data is the frame name, rectified with salt, which is SALT's solution. frames has
+    the arc, if we have it. Returns our solution, or None to keep SALT's.  decided
+    keeps the answer for other frames with the same arc.
+    """
+    arc = frames.get(salt['reference'], {}).get('original')
+    if arc is None:
+        return None
+    ours = solve_one_arc(arc, header, [salt], folders, solved)
+    if ours is None:
+        return None
+    if arc not in decided:
+        result = wavecheck.compare(salt, ours, data, folders)
+        suggestion, why = wavecheck.suggest(result)
+        header['WAVEDIFF'] = (round(result['largest'], 2),
+                              'Our and SALT wavelengths, max difference (A)')
+        if result['largest'] < wavecheck.SMALL:
+            print("  SALT's wavelengths are kept: ours agree within %.1f A" %
+                  wavecheck.SMALL)
+            decided[arc] = 'salt'
+            return None
+        print("  SALT's wavelengths differ from ours by up to %.1f A" %
+              result['largest'])
+        print('\n'.join(wavecheck.table(result)))
+        skywave.save_and_show(
+            wavecheck.plot, plotfile, "%s: SALT's wavelengths and ours, from arc %s" % (
+                name, salt['reference']), result, show=choice == 'ask')
+        print('  Plot: %s' % plotfile)
+        print('  suggested: %s, because %s' % (suggestion, why))
+        asked = choice == 'ask'
+        while choice == 'ask':
+            try:
+                answer = runlog.ask('  Which wavelengths do you want to use? ours, '
+                                    'salt [%s]: ' % suggestion)
+            except EOFError:
+                answer = suggestion
+            answer = answer.strip().lower() or suggestion
+            choice = {'o': 'ours', 's': 'salt'}.get(answer, answer)
+            if choice not in ('ours', 'salt'):
+                print('  Type one of these words, or its first letter.')
+                choice = 'ask'
+        skywave.close_plots()
+        decided[arc] = suggestion if choice == 'suggested' else choice
+        if decided[arc] == 'salt' and suggestion == 'ours' and not asked:
+            warnings.append("SALT's wavelengths differ from ours by up to %.1f A in %s, "
+                            'and ours seem better, but SALT\'s were used, as you asked. '
+                            'Look at %s.' % (result['largest'], name, plotfile))
+    if decided[arc] == 'salt':
+        print("  SALT's wavelengths are kept")
+        return None
+    print('  updated to our own wavelengths')
+    return ours
+
+
 def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
-            cosmicchoice='ask'):
-    """Collect one target's frames, all on SALT's wavelength scale, in rec/.
+            cosmicchoice='ask', wavechoice='ask'):
+    """Collect one target's frames, all rectified and with wavelengths, in rec/.
 
     Science frames come from SALT's *_wr.fits files. A frame without one (a
     standard star) is put on the same scale with SALT's own solution. With
@@ -771,7 +840,8 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
     frames in which SALT's cosmic ray cleaning has cut into the target.
 
     If SALT has no solution for the night yet (quicklook data), it is worked out here
-    from the arcs, see arcwave.py.
+    from the arcs, see arcwave.py. If it has one, that is compared with ours, and
+    can be replaced by it, see wavecheck.py.
     """
     datafolders, frames, chosen = inputs.collect(paths)
     allfolders = list(datafolders)
@@ -805,12 +875,13 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
         sys.exit('No spectra of %s. Targets there: %s' % (
             objname, ', '.join(sorted(targets)) or 'none'))
 
-    if cosmicchoice == 'ask' and is_standard(objname) and \
-            not interactive_standards:
-        cosmicchoice = 'suggested'
+    if is_standard(objname) and not interactive_standards:
+        # Nothing is asked for these
+        cosmicchoice, wavechoice = ('suggested' if choice == 'ask' else choice
+                                    for choice in (cosmicchoice, wavechoice))
 
     os.makedirs(os.path.join(workdir, 'rec'), exist_ok=True)
-    arcs, written, solved, doubtful = {}, [], {}, []
+    arcs, written, solved, decided, doubtful = {}, [], {}, {}, []
     for name in sorted(targets[objname]):
         files = dict(frames[name])
         haswr = 'wr' in files
@@ -831,6 +902,7 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
         outbase = '%s/rec/sci%05.2frec%s' % (
             workdir, float(primary['GR-ANGLE']), inputs.frame_number(name))
         sol, error = None, None
+        pixels = None                    # of the original, if that is used
         try:
             sol = saltwave.find_solution(primary, solutions, nx)
         except saltwave.WaveError as problem:
@@ -886,9 +958,10 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             if 'original' in files and sol is not None:
                 with fits.open(files['original']) as hdu:
                     header = hdu[0].header.copy()
-                    original = rectify_original(
-                        hdu['SCI'].data.astype(np.float64), header, sol, folders,
+                    originalpixels = correct_original(
+                        hdu['SCI'].data.astype(np.float64), header, folders,
                         files['original'], compared=source)
+                original = saltwave.rectify(originalpixels, sol)
                 good = np.ones(nx, dtype=bool)
                 for strip in strips:
                     good[strip] = False
@@ -896,6 +969,7 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
                                 good, outbase, cosmicchoice):
                     print('  using the original frame')
                     data, primary, source = original, header, files['original']
+                    pixels = originalpixels
                     # tells lax to go easy on this target
                     primary['CRGENTLE'] = (True, 'Gentle cosmic ray cleaning')
             elif crmask is not None:
@@ -923,16 +997,30 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
             if sol['night'] != saltwave.night_of(primary):
                 print('  WARNING: this solution is from another night. Check '
                       'the offsets in the skylines stage.')
-            original = data
-            data = rectify_original(data, primary, sol, folders, source)
+            pixels = correct_original(data, primary, folders, source)
+            data = saltwave.rectify(pixels, sol)
             if 'problems' in sol and arcwave.plot_sky(
                     outbase + '_sky.png', '%s: sky lines' %
-                    os.path.basename(source), sol, original, data):
+                    os.path.basename(source), sol, pixels, data):
                 print('  Plot: %s_sky.png' % outbase)
 
         if '_ff' in os.path.basename(source):
             print('  WARNING: SALT flat-fielded this frame. The standard star '
                   'needs the same flat, which is not applied here.')
+
+        if sol is not None and 'problems' not in sol and reference:
+            ours = update_wavelengths(
+                name, primary, data, sol, arcframes, folders, solved, decided,
+                wavechoice, outbase + '_waves.png')
+            if ours is not None:
+                # SALT's _wr frame has to be interpolated once more
+                data = wavecheck.remap(data, sol, ours) if pixels is None else \
+                    saltwave.rectify(pixels, ours)
+                sol, key = ours, ours['key']
+                w1, dw = saltwave.output_grid(sol)
+                strips = saltwave.dead_columns(
+                    sol, ny, saltwave.binning(primary)[0], folders)
+                primary['WAVEUPD'] = (True, 'Our wavelengths replaced those of SALT')
 
         primary['NIGHT'] = night
         write_rectified(outbase + '.fits', data, primary, w1, dw, strips,
@@ -954,10 +1042,12 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
         if not files or ('wr' not in files and sol is None):
             print('WARNING: arc %s was not found' % name)
             continue
-        with fits.open(files.get('wr') or files['original']) as hdu:
+        # (SALT's rectified one does not have our own wavelengths)
+        asitis = 'wr' in files and not (sol is not None and 'problems' in sol)
+        with fits.open(files['wr' if asitis else 'original']) as hdu:
             primary = hdu[0].header.copy()
             data = hdu['SCI'].data.astype(np.float64)
-        if 'wr' not in files:
+        if not asitis:
             data = saltwave.rectify(data, sol)
         write_rectified('%s/rec/arc%05.2frec%s.fits' % (
             workdir, float(primary['GR-ANGLE']), inputs.frame_number(name)),
@@ -991,9 +1081,9 @@ def choose_correction(points, choice):
 
 
 def skylines(choice='ask'):
-    """Compare SALT's wavelengths with the sky, and correct them if wanted.
+    """Compare the wavelengths with the sky, and correct them if wanted.
 
-    The result goes to wav/, so rec/ always has SALT's own wavelengths and this
+    The result goes to wav/, so rec/ always has the wavelengths from sorting and this
     stage can be repeated with another choice.
     """
     os.makedirs(os.path.join(workdir, 'wav'), exist_ok=True)
@@ -1919,9 +2009,10 @@ def make_parser():
     group.add_argument(
         '--noninteractive', action='store_true',
         help='Ask nothing: reduce all objects, let apall find and trace the '
-        'brightest object by itself, keep SALT\'s wavelengths and cosmic ray '
-        'cleaning unless --skylines or --cosmics is given, and make all changes of '
-        'the clean stage.')
+        'brightest object by itself, use our own wavelengths if they are reliable, do '
+        'not correct them with sky lines, keep SALT\'s cosmic ray cleaning, and make '
+        'all changes of the clean stage. --wavelengths, --skylines and --cosmics '
+        'change that.')
     group.add_argument(
         '--interactive-standards', action='store_true',
         help='Extract standard stars interactively too. Otherwise apall always '
@@ -1953,8 +2044,8 @@ def make_parser():
         'suggested. The default is to ask, or salt with --noninteractive.')
     group.add_argument(
         '--from-original', action='store_true',
-        help="Use SALT's mbxgpP*.fits frames and wavelength solution, but not "
-        'its cosmic ray cleaning.')
+        help="Use the original mbxgpP*.fits frames for all, and not SALT's cosmic "
+        'ray cleaning.')
     group.add_argument(
         '--bright', action='store_true',
         help='Less aggressive cosmic ray removal for bright objects. Without it, that '
@@ -1962,6 +2053,12 @@ def make_parser():
         'has already cleaned.')
 
     group = parser.add_argument_group('wavelengths, extraction and cleaning')
+    group.add_argument(
+        '--wavelengths', default=None, choices=['ask', 'salt', 'ours', 'suggested'],
+        help="What to do if SALT's wavelengths differ from our own, worked out from "
+        "the same arc: ask, keep SALT's, use ours, or do what is suggested, which is "
+        'ours unless a check fails. The default is to ask, or suggested with '
+        '--noninteractive.')
     group.add_argument(
         '--skylines', default=None, dest='skychoice',
         choices=['ask', 'keep', 'suggested'] + list(skywave.TERMS),
@@ -2020,6 +2117,7 @@ def main():
         xsub=args.xsub, fromoriginal=args.from_original,
         skychoice=args.skychoice or ('ask' if interactive else 'keep'),
         cosmicchoice=args.cosmics or ('ask' if interactive else 'salt'),
+        wavechoice=args.wavelengths or ('ask' if interactive else 'suggested'),
         places=places)
     print('Thanks for using this pipeline!')
 
