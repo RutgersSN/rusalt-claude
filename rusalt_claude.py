@@ -45,7 +45,8 @@ the two), skywave.py (sky lines), slitlight.py (slit response), slitobjects.py
 cosmic ray cleaning), saltcal.py (sensitivity and flux calibration), scaling.py
 (matching the spectra to combine), uncertainty.py (their uncertainty), standards.py
 (saved standard stars), cleaning.py (removing residuals and spikes), runlog.py (the log
-file) and irafwindow.py (questions in PyRAF's window).
+file) and irafwindow.py (questions in PyRAF's window).  cleanup2d.py is a separate
+command, which deletes the 2D frames of finished reductions.
 """
 import argparse
 import functools
@@ -424,6 +425,19 @@ def choose_standard(stdsfolder, savedfolder):
     return found
 
 
+def check_frames(stages):
+    """Stop if the stages need 2D frames that cleanup2d has deleted."""
+    first = allstages.index('stdsensfunc')
+    if 'sorting' in stages or not set(stages) & set(allstages[:first]):
+        return
+    if any(skywave.only_header(f) for f in glob(
+            os.path.join(escape(workdir), 'rec', 'sci*rec*.fits'))):
+        runlog.stop('The 2D frames in %s were deleted by cleanup2d.py, and the stages '
+                    'before stdsensfunc need them. Start with the archive or frames '
+                    'from SALT again, or repeat only fluxcal+ (stdsensfunc+ for a '
+                    'standard star).' % workdir)
+
+
 def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname=None,
         wavesources=(), brightstar=False, xsub=False, fromoriginal=False,
         skychoice='ask', cosmicchoice='ask', wavechoice='ask', places=()):
@@ -437,6 +451,7 @@ def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname
     stages = choose_stages(dostages)
     print('Stages: ' + ', '.join(stages))
     print('Work folder: ' + workdir)
+    check_frames(stages)
     load_modules()
     savedfolder = standards.find_folder(savedfolder)
 
@@ -1788,15 +1803,11 @@ def sky_strength(wave, bcv):
 
 def line_width(step):
     """FWHM of a line (A), from the sky lines, for pixels of step A."""
-    widths = []
-    for f in sorted(glob('wav/sci*wav*.fits')):
-        with fits.open(f) as hdu:
-            wave = skywave.wavelengths(hdu['SCI'].header,
-                                       hdu['SCI'].data.shape[1])
-            points = skywave.measure(wave, *skywave.sky_spectrum(
-                hdu['SCI'].data, hdu['BPM'].data))
-        if len(points):
-            widths.append(np.median(points[:, 3]))
+    widths = [skywave.line_width(f) for f in sorted(glob('wav/sci*wav*.fits'))]
+    # cleanup2d kept them in the headers when it deleted the frames
+    widths += [fits.getheader(f).get(skywave.WIDTH)
+               for f in sorted(glob('rec/sci*rec*.fits')) if skywave.only_header(f)]
+    widths = [width for width in widths if width is not None]
     # In a wide slit the seeing sets the width of the target's lines instead.
     # 7 pixels is about 1.5 arcsec.
     return min(widths + [7 * step])
