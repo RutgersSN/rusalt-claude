@@ -191,9 +191,16 @@ night:
 SN2026ahvu-SALT-20261109.fits        flux
 SN2026ahvu-SALT-20261109_err.fits    uncertainty
 SN2026ahvu-SALT-20261109.dat         both, as text
+SN2026ahvu-SALT-20261109.png         a plot of both
+SN2026ahvu-SALT-20261109.pdf         the same plot
 rusalt_claude.log                    everything shown in the terminal
 work/                                intermediate files, one folder for each object
 ```
+
+The plot also has a summary of the observation. The README says
+[what each number means](README.md#the-plot-of-the-finished-spectrum).
+
+![The plot of the finished spectrum](tutorial/spectrum.png)
 
 ### Changing your mind
 

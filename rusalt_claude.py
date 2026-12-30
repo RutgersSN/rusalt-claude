@@ -37,6 +37,7 @@ Stages, in order, with the folder in the work folder that each one writes:
     clean                 clean.fits: residuals and spikes removed (not for standard
                           stars). Copied to <object>-SALT-<night>.fits, _err.fits
                           and .dat, in the folder where the pipeline was started
+    plot                  <object>-SALT-<night>.png and .pdf, in the same folder
 
 The other modules are inputs.py (finding the frames), saltwave.py (SALT's
 wavelength solutions), arcwave.py (our own, from arcs), wavecheck.py (comparing
@@ -44,9 +45,10 @@ the two), skywave.py (sky lines), slitlight.py (slit response), slitobjects.py
 (warnings about other objects on the slit), cosmics.py (check of SALT's
 cosmic ray cleaning), saltcal.py (sensitivity and flux calibration), scaling.py
 (matching the spectra to combine), uncertainty.py (their uncertainty), standards.py
-(saved standard stars), cleaning.py (removing residuals and spikes), runlog.py (the log
-file) and irafwindow.py (questions in PyRAF's window).  cleanup2d.py is a separate
-command, which deletes the 2D frames of finished reductions.
+(saved standard stars), cleaning.py (removing residuals and spikes), finalplot.py (the
+plot of the finished spectrum), runlog.py (the log file) and irafwindow.py (questions in
+PyRAF's window).  cleanup2d.py is a separate command, which deletes the 2D frames of
+finished reductions.
 """
 import argparse
 import functools
@@ -73,6 +75,7 @@ from scipy.signal import savgol_filter
 import arcwave
 import cleaning
 import cosmics
+import finalplot
 import inputs
 import irafwindow
 import runlog
@@ -113,7 +116,8 @@ STAGES = {
     'mktelluric': 'make the telluric correction (standard stars only)',
     'savestandard': 'save the results for other nights (standard stars only)',
     'telluric': 'divide out the telluric bands',
-    'clean': 'remove residuals and spikes; save the finished spectrum'}
+    'clean': 'remove residuals and spikes; save the finished spectrum',
+    'plot': 'plot the finished spectrum, as PNG and PDF'}
 allstages = list(STAGES)
 
 # Warn if the scaling between spectra is less certain than this (0.05 is 5%)
@@ -449,10 +453,13 @@ def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname
     to clean.
     """
     stages = choose_stages(dostages)
+    if 'clean' in stages and 'plot' not in stages:
+        stages.append('plot')                # or it would show the old spectrum
     print('Stages: ' + ', '.join(stages))
     print('Work folder: ' + workdir)
     check_frames(stages)
-    load_modules()
+    if stages != ['plot']:                   # the only stage without IRAF
+        load_modules()
     savedfolder = standards.find_folder(savedfolder)
 
     for stage in stages:
@@ -1936,6 +1943,18 @@ def clean(places=()):
         clean_target(places)
 
 
+def finished_name(header, folder):
+    """The name of the finished files, without their ends: <object>-SALT-<night>.
+
+    header is that of the combined spectrum, and folder is the work folder.
+    """
+    nights = [saltwave.night_of(fits.getheader(f))
+              for f in glob(os.path.join(escape(folder), 'rec', 'sci*rec*.fits'))]
+    return '%s-SALT-%s' % (
+        inputs.folder_name(header['OBJECT'].strip()),
+        min(nights or [header['DATE-OBS'][:10].replace('-', '')]))
+
+
 def clean_target(places):
     """The clean stage for a target, in its work folder."""
     header = fits.getheader('final.fits')
@@ -1956,11 +1975,7 @@ def clean_target(places):
     if places:
         print('Added with --clean-also:')
         add_places(edits, places)
-    nights = [saltwave.night_of(fits.getheader(f))
-              for f in glob('rec/sci*rec*.fits')]
-    name = '%s-SALT-%s' % (
-        inputs.folder_name(header['OBJECT'].strip()),
-        min(nights or [header['DATE-OBS'][:10].replace('-', '')]))
+    name = finished_name(header, '.')
     # Where the pipeline was started
     top = os.path.relpath('.', workdir)
     products = [name + end for end in ('.fits', '_err.fits', '.dat')]
@@ -2030,6 +2045,33 @@ def clean_target(places):
     if added:
         print('To add the same ones again:\n  %s --clean-also ' % again + ','.join(
             '%.1f-%.1f' % (wave[p[0]] - 0.1, wave[p[-1]] + 0.1) for p in added))
+
+
+def plot():
+    """Plot the finished spectrum with its uncertainty and a summary of the observation.
+
+    It is saved as PNG and PDF next to the finished spectrum.  This stage only needs
+    clean.fits and the headers of the spectra in trm/, and neither IRAF nor a display.
+    """
+    filename = os.path.join(workdir, 'clean.fits')
+    if not os.path.exists(filename):
+        final = os.path.join(workdir, 'final.fits')
+        if os.path.exists(final) and isstdstar(final):
+            print('Standard stars have no finished spectrum to plot')
+        else:
+            runlog.say('WARNING: No %s to plot. The clean stage makes it.' % filename)
+        return
+    header = fits.getheader(filename)
+    flux = fits.getdata(filename).astype(float)
+    # The exposures that were combined: each one has a c1 file
+    exposures = [fits.getheader(f) for f in sorted(
+        glob(os.path.join(escape(workdir), 'trm', 'sci*c1.fits')))]
+    name = finished_name(header, workdir)
+    products = [name + '.png', name + '.pdf']
+    finalplot.make(products, header['OBJECT'].strip(), name + '.fits',
+                   fitshdr_to_wave(header), flux, read_uncertainty(filename), header,
+                   exposures)
+    print('Saved in this folder:\n  ' + '\n  '.join(products))
 
 
 def make_parser():

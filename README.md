@@ -108,6 +108,8 @@ standards/                               standard stars, shared by all nights
     SN2026ahvu-SALT-20261109_err.fits    its uncertainty (1 sigma)
     SN2026ahvu-SALT-20261109.dat         both as text, with a header line: wavelength
                                          (in air, A), flux, uncertainty (erg/cm2/s/A)
+    SN2026ahvu-SALT-20261109.png         a plot of it, with a summary of the observation
+    SN2026ahvu-SALT-20261109.pdf         the same plot, to print or zoom
     rusalt_claude.log                    everything that was shown in the terminal
     work/LTT7987/                        intermediate files of the standard star
     work/SN2026ahvu/                     and of the target
@@ -287,6 +289,7 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | `savestandard` | Standard stars only: saves `std/` and `tel/` [for other nights](#standard-stars-from-other-nights) | the `standards` folder | | `savestandard`, after editing `tel/telcor.dat` |
 | `telluric` | Shifts the standard star's telluric correction to match the target, and divides by it | `final.fits`, `final_err.fits` | | `telluric+`, after editing the telluric correction |
 | `clean` | [Removes residuals and spikes](#cleaning-the-final-spectrum), and saves the finished spectrum. Not for standard stars | `clean.fits`, `clean_err.fits`, `clean.png`, and the [finished files](#finished-files) | Which changes to make | `clean`, to choose other changes |
+| `plot` | [Plots the finished spectrum](#the-plot-of-the-finished-spectrum), with its uncertainty and a summary of the observation. It always runs after `clean`, also if you do not name it. Not for standard stars | The `.png` and `.pdf` of the [finished files](#finished-files) | | `plot`, also for a spectrum that was finished with an earlier version, or after `cleanup2d.py` |
 
 - **Without a standard star**, a target gets no further than `x1d/`: extracted spectra, in
   counts. The later stages say what is missing. When you have one, continue with
@@ -334,6 +337,7 @@ These are in the folder where you started. The name has the object and the night
 | `SN2026ahvu-SALT-20261109.fits` | The finished spectrum: flux in erg/cm2/s/A, one value for each pixel |
 | `SN2026ahvu-SALT-20261109_err.fits` | Its [uncertainty](#uncertainty) (1 sigma), in the same units and with the same pixels. It is a separate file because IRAF does not open a file with an extension by its name alone |
 | `SN2026ahvu-SALT-20261109.dat` | Both as text, after a header line that starts with `#`: wavelength, flux, uncertainty |
+| `SN2026ahvu-SALT-20261109.png`, `.pdf` | A [plot](#the-plot-of-the-finished-spectrum) of the spectrum and its uncertainty, with a summary of the observation |
 | `rusalt_claude.log` | Everything shown in the terminal, with your answers. Later runs in the same folder are added at its end, each with the date and the command. Keys pressed in the plot window are not in it |
 
 Wavelengths are in Angstroms, in air, and corrected for the barycentric velocity. In the FITS
@@ -341,6 +345,31 @@ files the wavelength of pixel `i`, counted from 1, is `CRVAL1 + (i - 1) * CDELT1
 
 Standard stars have no finished spectrum. Their curves are saved
 [for other nights](#standard-stars-from-other-nights).
+
+### The plot of the finished spectrum
+
+The spectrum is black and its [uncertainty](#uncertainty) (1 sigma) is blue: as a line at the
+bottom, and as a band around the spectrum. The flux axis always has zero, and the wavelength axis
+ends at multiples of 100 A. The bands marked with a circled plus are the strongest telluric
+absorption, which was corrected.
+
+The summary above it is from the headers. What a header does not have is left out. For a
+spectrum that combines several exposures:
+
+| In the summary | Meaning |
+| --- | --- |
+| RA, Dec | Of the target, not of where the telescope pointed |
+| Position angle | Of the slit, for the exposure with the smallest grating angle |
+| Observed (UTC) | From the start of the first exposure to the end of the last one |
+| MJD-OBS | Average of the times at which the exposures started, as in the header |
+| Exposure | The total, and the number of exposures with their average length, or each length if they differ |
+| Airmass | Average over the exposures |
+| Signal/noise | The median over the spectrum of the flux divided by its uncertainty, for one pixel |
+| Grating angles | All that were combined. `(2x)` means that there were two exposures at this angle |
+
+To make the plot again, or for a night that you reduced with an earlier version, run
+`rusalt_claude.py --stages plot` in the folder of the night. This takes a few seconds, does
+not start IRAF, and changes nothing else.
 
 ### Header keywords
 
@@ -412,7 +441,8 @@ aperture in each frame.
 
 ### Plots
 
-All are in the work folder. Those that ask you something are also shown in a window.
+The [plot of the finished spectrum](#the-plot-of-the-finished-spectrum) is with the finished files. These
+are in the work folder. Those that ask you something are also shown in a window.
 
 | Plot | Written by | What to look for |
 | --- | --- | --- |
@@ -715,6 +745,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `slitobjects.py` | Finds the objects on the slit, and [chooses the target](#is-it-the-right-object) |
 | `cosmics.py` | Checks SALT's cosmic ray cleaning |
 | `cleaning.py` | Removes residuals and spikes from the final spectrum |
+| `finalplot.py` | Plots the finished spectrum, with a summary of the observation |
 | `irafwindow.py` | Keeps PyRAF's window from ignoring the keyboard |
 | `scaling.py` | Matches the spectra before they are combined |
 | `uncertainty.py` | The uncertainty of the combined spectrum |
@@ -877,6 +908,9 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   0.8 A in our test data. `--noninteractive` now also uses the
   suggestion, which moves the wavelengths of these data by up to 1.3 A. Before, it always kept
   them; `--skylines keep` still does.
+- **A [plot of the finished spectrum](#the-plot-of-the-finished-spectrum)**, as PNG and PDF, with
+  its uncertainty and a summary of the observation. The new last stage `plot` makes it. For
+  nights that are already reduced, use `--stages plot`.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 
