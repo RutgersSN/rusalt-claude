@@ -1683,8 +1683,8 @@ def speccombine():
     write_uncertainty(combfile, error)
 
 
-def combined_uncertainty(fs, factors, wave):
-    """The uncertainty of the combined spectrum, at the wavelengths wave."""
+def scaled_spectra(fs, factors, wave):
+    """The spectra that are combined and their noise, at the wavelengths wave."""
     step = wave[1] - wave[0]
     specs, errors = np.full((2, len(fs), len(wave)), np.nan)
     for i, f in enumerate(fs):
@@ -1693,7 +1693,13 @@ def combined_uncertainty(fs, factors, wave):
         here = (wave > lam[0] - step) & (wave < lam[-1] + step)
         specs[i, here] = np.interp(wave[here], lam, flux) * factors[i]
         errors[i, here] = np.interp(wave[here], lam, err) * factors[i]
-    error, text = uncertainty.combine(step, specs, errors)
+    return specs, errors
+
+
+def combined_uncertainty(fs, factors, wave):
+    """The uncertainty of the combined spectrum, at the wavelengths wave."""
+    error, text = uncertainty.combine(wave[1] - wave[0],
+                                      *scaled_spectra(fs, factors, wave))
     runlog.say('Uncertainty ' + text)
     return error
 
@@ -2050,6 +2056,65 @@ def clean_target(places):
             '%.1f-%.1f' % (wave[p[0]] - 0.1, wave[p[-1]] + 0.1) for p in added))
 
 
+def sky_line_width(trimmed):
+    """The FWHM of the sky lines (A) in the exposure of a file in trm/, or None.
+
+    They are measured in the sky that apall subtracted, which is in x1d/. If there are
+    too few, as with --xsub, the width from the 2D frame is used, or the one that
+    cleanup2d kept.
+    """
+    name = os.path.basename(trimmed)[:-len('c1.fits')] + '.fits'
+    extracted = os.path.join(workdir, 'x1d', name.replace('trm', 'x1d'))
+    if os.path.exists(extracted):
+        data = fits.getdata(extracted)
+        if len(data) > 2:
+            sky = data[2, 0].astype(float)
+            points = skywave.measure(spectrum_of(extracted)[0], sky,
+                                     np.isfinite(sky) & (sky != 0))
+            if len(points) > 1:
+                return float(np.median(points[:, 3]))
+    frame = os.path.join(workdir, 'wav', name.replace('trm', 'wav'))
+    if os.path.exists(frame):
+        return skywave.line_width(frame)
+    frame = os.path.join(workdir, 'rec', name.replace('trm', 'rec'))
+    return fits.getheader(frame).get(skywave.WIDTH) if os.path.exists(frame) else None
+
+
+def resolution(wave):
+    """The FWHM of the sky lines (A) at the wavelengths wave, or None if not known.
+
+    It is the average of the exposures there, each of which has one width.
+    """
+    total, count = np.zeros((2, len(wave)))
+    for f in sorted(glob(os.path.join(escape(workdir), 'trm', 'sci*c1.fits'))):
+        width = sky_line_width(f)
+        if width is None:
+            continue
+        ends = [spectrum_of(chip)[0][[0, -1]]
+                for chip in glob(escape(f[:-len('1.fits')]) + '?.fits')]
+        here = (wave >= np.min(ends)) & (wave <= np.max(ends))
+        total[here] += width
+        count[here] += 1
+    known = count > 0
+    if not known.any():
+        return None
+    # An exposure can be without a width: then that of the closest wavelength
+    return np.interp(wave, wave[known], total[known] / count[known])
+
+
+def element_signal_to_noise(wave, flux, error, width):
+    """The median signal to noise ratio of a resolution element, or None if not known."""
+    fs = sorted(glob(os.path.join(escape(workdir), 'trm', 'sci*c?.fits')))
+    scales = os.path.join(workdir, 'flx', 'scales.dat')
+    if error is None or width is None or not fs or not os.path.exists(scales):
+        return None
+    scales = np.loadtxt(scales, ndmin=1)
+    if len(scales) != len(fs):
+        return None                          # trm/ has changed since then
+    noise = uncertainty.noise_only(*scaled_spectra(fs, 1 / scales, wave))
+    return uncertainty.signal_to_noise(flux, error, noise, width / (wave[1] - wave[0]))
+
+
 def own_curves():
     """Whether a standard star was calibrated with its own sensitivity curves.
 
@@ -2098,6 +2163,11 @@ def plot(savedfolder):
     exposures = [fits.getheader(f) for f in sorted(
         glob(os.path.join(escape(workdir), 'trm', 'sci*c1.fits')))]
     name = finished_name(header, workdir)
+    wave = fitshdr_to_wave(header)
+    flux = fits.getdata(filename).astype(float)
+    error = read_uncertainty(filename)
+    width = resolution(wave)
+    quality = finalplot.Quality(width, element_signal_to_noise(wave, flux, error, width))
     folders, label, reference, note = ['.'], name + '.fits', None, ''
     if standard:
         table = standard_table(header['OBJECT'])
@@ -2126,18 +2196,17 @@ def plot(savedfolder):
         products = [os.path.normpath(os.path.join(folder, name + end))
                     for folder in places for end in ('.png', '.pdf')]
         finalplot.make(products, header['OBJECT'].strip(), label,
-                       fitshdr_to_wave(header), fits.getdata(filename).astype(float),
-                       read_uncertainty(filename), header, exposures, reference, note,
-                       TELLURIC_BANDS)
+                       wave, flux, error, header, exposures, reference, note,
+                       TELLURIC_BANDS, quality)
         print('Saved the plot:\n  ' + '\n  '.join(products))
     try:
         make(folders)
-    except OSError as error:
+    except OSError as problem:
         if not standard or folders == [workdir]:
             raise
         # The standards can be shared, and belong to somebody else
         warn('The plot could not be saved in %s, so it is in the work folder: %s' % (
-            savedfolder, error))
+            savedfolder, problem))
         make([workdir])
 
 

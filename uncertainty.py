@@ -61,6 +61,32 @@ def disagreement(step, specs, errors):
     return np.where(measured, np.maximum(extra, 0.0), 0.0), measured
 
 
+def noise_only(specs, errors):
+    """The part of the uncertainty of the average that is noise, without the rest."""
+    there = np.isfinite(specs) & np.isfinite(errors)
+    n = there.sum(axis=0).astype(float)
+    noise = np.where(there, errors ** 2, 0.0).sum(axis=0)
+    return np.sqrt(np.divide(noise, n ** 2, out=np.full(len(n), np.nan), where=n > 0))
+
+
+def signal_to_noise(flux, error, noise, pixels):
+    """The median signal to noise ratio of a resolution element of so many pixels.
+
+    pixels has the size of the element at each wavelength. Only the noise averages out
+    over an element. The rest of the uncertainty, such as fringes, residuals and
+    interpolated pixels, is about the same in neighbouring pixels, so it stays. In our
+    test data this agrees with how much overlapping exposures differ, while dividing all
+    of the uncertainty by the square root of pixels makes it up to 3 times too small.
+    """
+    known = np.isfinite(flux) & np.isfinite(error) & np.isfinite(noise)
+    known &= (error > 0) & np.isfinite(pixels)
+    if not known.any():
+        return None
+    noise = np.minimum(noise[known], error[known])
+    left = error[known] ** 2 - noise ** 2 * (1 - 1 / np.maximum(pixels[known], 1))
+    return float(np.median(flux[known] / np.sqrt(left)))
+
+
 def combine(step, specs, errors):
     """The uncertainty of the average of the spectra, and a line of text about it.
 

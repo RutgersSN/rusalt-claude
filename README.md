@@ -365,13 +365,34 @@ spectrum that combines several exposures:
 | MJD-OBS | Average of the times at which the exposures started, as in the header |
 | Exposure | The total, and the number of exposures with their average length, or each length if they differ |
 | Airmass | Average over the exposures |
-| Signal/noise | The median over the spectrum of the flux divided by its uncertainty, for one pixel |
+| Signal/noise | The median over the spectrum, for one [resolution element](#resolution-and-signal-to-noise) |
+| Resolving power | The wavelength divided by the resolution, at the blue and the red end |
 | Grating angles | All that were combined. `(2x)` means that there were two exposures at this angle |
 | Sampling | The step in wavelength from one pixel of the spectrum to the next. These are binned pixels, and the binning is in brackets: in wavelength, and along the slit |
+| Resolution | The [FWHM of the sky lines](#resolution-and-signal-to-noise): the smallest and the largest, if the exposures differ |
 
 To make the plot again, or for a night that you reduced with an earlier version, run
 `rusalt_claude.py --stages plot` in the folder of the night. This takes a few seconds, does
 not start IRAF, and changes nothing else.
+
+#### Resolution and signal to noise
+
+- **The resolution is the median FWHM of the sky lines** in each exposure, measured in the sky
+  that `apall` subtracted. They went through the same slit at the same time as the target. Below
+  5200 A there are no usable sky lines, so there it is the width from the rest of that
+  exposure. In our data the lines of the arc agree with this to about 6%.
+- **Sky lines fill the slit, and a star may not.** If the seeing is better than the slit is wide,
+  the resolution for the star is better than this. In a slit wider than 2 arcsec, such as that
+  of most standard stars, it is given as a limit (`≤`), and the signal to noise ratio is per
+  that many A.
+- **The signal to noise ratio is not simply that of a pixel times the square root of the
+  number of pixels**, because only the noise averages out over a resolution element. The rest of
+  the [uncertainty](#uncertainty), mostly fringes in a bright target, is about the same in
+  neighbouring pixels and stays. In our test data, this agrees with how much exposures differ
+  where they overlap. So for a bright target it is only a little higher than for one pixel, and for
+  a faint one, up to 2.7 times with elements of 7 pixels.
+- If there are no sky lines to measure, the resolution is left out and the signal to noise ratio
+  is per pixel.
 
 #### The plot of a standard star
 
@@ -933,7 +954,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   suggestion, which moves the wavelengths of these data by up to 1.3 A. Before, it always kept
   them; `--skylines keep` still does.
 - **A [plot of the finished spectrum](#the-plot-of-the-finished-spectrum)**, as PNG and PDF, with
-  its uncertainty and a summary of the observation. A standard star is
+  its uncertainty and a summary of the observation, with the
+  [resolution](#resolution-and-signal-to-noise). A standard star is
   [compared with its reference](#the-plot-of-a-standard-star). The new last stage `plot` makes it. For
   nights that are already reduced, use `--stages plot`.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for

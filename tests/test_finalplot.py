@@ -225,7 +225,7 @@ NAME = 'LTT7987-SALT-20261109'
 def notes(monkeypatch):
     """What the plot says about the curves."""
     found, make = [], finalplot.make
-    monkeypatch.setattr(finalplot, 'make', lambda *args: (found.append(args[-2]),
+    monkeypatch.setattr(finalplot, 'make', lambda *args: (found.append(args[9]),
                                                           make(*args)))
     return found
 
@@ -321,3 +321,75 @@ def test_all_tables_of_standard_stars_can_be_compared():
     for table in tables:
         found = finalplot.compare(WAVE, FLUX, *rusalt_claude.saltcal.read_standard(table))
         assert found.shape[1] > 50 and np.isfinite(found).all(), table
+
+
+def test_resolution_in_the_summary():
+    quality = finalplot.Quality(np.linspace(7, 6, len(WAVE)), 134.2)
+
+    def found(**more):
+        return dict(row for column in finalplot.summary(
+            dict(COMBINED, **more), [], WAVE, FLUX, ERROR, quality) for row in column)
+    narrow, wide = found(), found(MASKID='PL0400N002')
+    assert narrow['Resolution'] == '6.0–7.0 \N{ANGSTROM SIGN} FWHM (sky lines)'
+    assert narrow['Resolving power'] == '500–1600'
+    assert narrow['Signal/noise'] == '134 per resolution element'
+    assert wide['Resolution'] == '≤ 7.0 \N{ANGSTROM SIGN} FWHM (sky lines)'
+    assert wide['Resolving power'] == '≥ 500–1600'
+    assert wide['Signal/noise'] == '134 per 6 \N{ANGSTROM SIGN} (median)'
+    assert 'Resolution' not in rows() and 'per pixel' in rows()['Signal/noise']
+
+
+@pytest.fixture
+def exposures(tmp_path, monkeypatch):
+    """Two exposures with sky lines of 6 and 8 A FWHM, which overlap at 6500-7500 A."""
+    monkeypatch.setattr(rusalt_claude, 'workdir', str(tmp_path))
+    skywave = rusalt_claude.skywave
+    twave, tflux = skywave.load_template()
+    rng = np.random.default_rng(1)
+    for folder in ('x1d', 'trm', 'flx', 'rec'):
+        (tmp_path / folder).mkdir()
+    for angle, first, fwhm in (('13.25', 5500.0, 6.0), ('20.00', 6500.0, 8.0)):
+        wave = first + np.arange(2000.0)
+        sigma = fwhm / 2.3548 / (twave[1] - twave[0])
+        sky = np.interp(wave, twave, rusalt_claude.ndimage.gaussian_filter1d(tflux, sigma))
+        data = np.ones((5, 1, len(wave)))
+        data[0, 0] += rng.normal(0, 0.1, len(wave))
+        data[2, 0], data[3, 0] = sky, 0.1
+        header = fits.Header({'CRVAL1': first, 'CDELT1': 1.0, 'CRPIX1': 1.0, 'CD1_1': 1.0})
+        for name in ('x1d/sci%sx1d0001', 'trm/sci%strm0001c1'):
+            fits.PrimaryHDU(data, header).writeto(tmp_path / (name % angle + '.fits'))
+        fits.PrimaryHDU(header=fits.Header({'SKYFWHM': 7.5})).writeto(
+            tmp_path / ('rec/sci%srec0001.fits' % angle))
+    np.savetxt(tmp_path / 'flx' / 'scales.dat', [1.0, 1.0])
+    return tmp_path
+
+
+GRID = np.arange(5500.0, 8500.0)
+
+
+def test_resolution_is_that_of_the_sky_lines(exposures):
+    width = rusalt_claude.resolution(GRID)
+    for at, expected in ((5600, 6), (7000, 7), (8400, 8)):
+        assert np.interp(at, GRID, width) == pytest.approx(expected, rel=0.05)
+
+
+def test_resolution_from_the_header_or_unknown(exposures):
+    for path in exposures.glob('x1d/*'):
+        os.remove(path)
+    assert rusalt_claude.resolution(GRID) == pytest.approx(7.5)
+    for path in exposures.glob('rec/*'):
+        os.remove(path)
+    assert rusalt_claude.resolution(GRID) is None
+    assert rusalt_claude.element_signal_to_noise(GRID, 0 * GRID + 1, GRID, None) is None
+
+
+def test_only_noise_averages_out(exposures):
+    flux, width = 0 * GRID + 1, 0 * GRID + 9.0
+    noise = np.where((GRID >= 6500) & (GRID < 7500), 0.1 / np.sqrt(2), 0.1)
+    snr = rusalt_claude.element_signal_to_noise
+    assert snr(GRID, flux, noise, width) == pytest.approx(30, rel=0.01)
+    # Fringes of 10%, which do not
+    fringes = np.hypot(noise, 0.1)
+    assert snr(GRID, flux, fringes, width) == pytest.approx(9.5, rel=0.02)
+    np.savetxt(exposures / 'flx' / 'scales.dat', [1.0])      # not of these spectra
+    assert snr(GRID, flux, noise, width) is None

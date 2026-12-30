@@ -6,6 +6,7 @@ A standard star is also compared with its reference.
 Everything in the summary comes from the headers. What a header does not have is left
 out, so that a missing keyword never stops the pipeline.
 """
+import collections
 import re
 import textwrap
 
@@ -21,6 +22,12 @@ INK, GREY, BLUE, ORANGE = '#191919', '#666666', '#257de0', '#f47230'
 TELLURIC = [(6865., 6950.), (7590., 7700.)]
 # The limits on the wavelength axis are multiples of this (A)
 ROUND = 100.0
+# In a slit wider than this (arcsec), the light of a star does not fill the slit
+WIDE_SLIT = 2.0
+# The FWHM of a line at each wavelength (A), and the signal to noise ratio of a
+# resolution element. Both can be None
+Quality = collections.namedtuple('Quality', 'width signal')
+UNKNOWN = Quality(None, None)
 
 
 def number(header, key):
@@ -139,7 +146,35 @@ def signal_to_noise(flux, error):
     return '%.3g per pixel (median)' % np.median(flux[good] / error[good])
 
 
-def summary(header, exposures, wave, flux, error):
+def span(first, last, form):
+    """Two numbers as text, or one if they look the same."""
+    first, last = form % first, form % last
+    return first if first == last else first + '\N{EN DASH}' + last
+
+
+def quality_rows(quality, wave, wide):
+    """The resolution, the resolving power and the signal to noise ratio, as text.
+
+    wide says that the slit is so wide that the resolution is only a limit.
+    """
+    width = quality.width
+    if width is None:
+        return '', '', ''
+    power = wave / width
+    # Round numbers: the width is not known better than a few percent
+    power = [float('%.2g' % value) for value in (power.min(), power.max())]
+    signal = ''
+    if quality.signal is not None:
+        signal = '%.3g per ' % quality.signal + (
+            '%.0f \N{ANGSTROM SIGN} (median)' % np.median(width) if wide else
+            'resolution element')
+    more, less = ('\N{GREATER-THAN OR EQUAL TO} ', '\N{LESS-THAN OR EQUAL TO} '
+                  ) if wide else ('', '')
+    return (less + span(width.max() if wide else width.min(), width.max(), '%.1f') +
+            ' \N{ANGSTROM SIGN} FWHM (sky lines)', more + span(*power, '%.0f'), signal)
+
+
+def summary(header, exposures, wave, flux, error, quality=UNKNOWN):
     """The summary, as three columns of (name, value). Only what is known is in it.
 
     header is that of the finished spectrum, and exposures has those of the exposures
@@ -156,6 +191,9 @@ def summary(header, exposures, wave, flux, error):
     gratings = different(text(h, 'GRATING') for h in exposures) or text(
         header, 'GRATING')
     slits = different(slit_width(h) for h in exposures) or slit_width(header)
+    wide = any(float(value) > WIDE_SLIT
+               for value in re.findall(r'([\d.]+)"', slits))
+    width, power, signal = quality_rows(quality, wave, wide)
     columns = [
         [('RA, Dec' + (' (J%.0f)' % equinox if equinox else ''), sexagesimal),
          ('in degrees', degrees),
@@ -169,7 +207,8 @@ def summary(header, exposures, wave, flux, error):
          ('Exposure', exposure_times(header, exposures)),
          ('Airmass', '' if airmass is None else '%.2f' % airmass + (
              ' (mean)' if len(exposures) != 1 else '')),
-         ('Signal/noise', signal_to_noise(flux, error))],
+         ('Signal/noise', signal or signal_to_noise(flux, error)),
+         ('Resolving power', power)],
         [('Telescope', text(header, 'OBSERVAT') or 'SALT'),
          ('Instrument', text(header, 'INSTRUME') or 'RSS'),
          ('Grating', gratings),
@@ -177,7 +216,8 @@ def summary(header, exposures, wave, flux, error):
           grating_angles(exposures)),
          ('Sampling', '%.2f \N{ANGSTROM SIGN} per ' % (wave[1] - wave[0]) + (
              'binned pixel (%s)' % binning if binning not in ('', '1x1')
-             else 'pixel'))]]
+             else 'pixel')),
+         ('Resolution', width)]]
     return [[row for row in column if row[1]] for column in columns]
 
 
@@ -270,12 +310,13 @@ def draw_ratio(axis, points, note, bands):
 
 
 def make(filenames, title, name, wave, flux, error, header, exposures,
-         reference=None, note='', bands=()):
+         reference=None, note='', bands=(), quality=UNKNOWN):
     """Save the plot under each of the filenames; their ends say in which format.
 
     error can be None. title is the object, and name the file with the spectrum. For a
     standard star, reference has the name, wavelengths and fluxes of its table, and note
     is written in the comparison. bands are the telluric bands that were corrected.
+    quality has the resolution and the signal to noise ratio.
     """
     points = compare(wave, flux, *reference[1:]) if reference else np.empty((3, 0))
     compared = points.shape[1] > 0
@@ -298,7 +339,8 @@ def make(filenames, title, name, wave, flux, error, header, exposures,
                     ha='right', parse_math=False)
         bottom = 0.910
         for left, indent, rows in zip((0.075, 0.385, 0.70), (0.105, 0.105, 0.095),
-                                      summary(header, exposures, wave, flux, error)):
+                                      summary(header, exposures, wave, flux, error,
+                                              quality)):
             place = 0.910
             for key, value in rows:
                 figure.text(left, place, key, fontsize=8.5, color=GREY, va='center')
