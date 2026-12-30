@@ -14,6 +14,7 @@ from scipy.ndimage import gaussian_filter1d
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import cosmics
+import rusalt_claude
 import saltcal
 import saltwave
 import skywave
@@ -171,6 +172,36 @@ def test_only_cuts_into_the_target_are_significant(cuts, bad):
 def test_frames_that_differ_everywhere_are_not_compared():
     original, cleaned, good = cleaned_frame(())
     assert cosmics.check(original, 1.02 * cleaned, good) is None
+
+
+@pytest.mark.parametrize('cuts, choice, original', [
+    (range(1000, 1100), 'suggested', True), (range(1000, 1100), 'salt', False),
+    ((), 'suggested', False)])
+def test_the_original_is_only_used_if_it_is_needed(monkeypatch, cuts, choice,
+                                                   original):
+    monkeypatch.setattr(rusalt_claude.runlog, 'ask', None)       # no questions
+    monkeypatch.setattr(rusalt_claude, 'warnings', [])
+    monkeypatch.setattr(skywave, 'save_and_show', lambda *args, **kwargs: None)
+    before, cleaned, good = cleaned_frame(cuts)
+    assert rusalt_claude.use_original(
+        'frame', cleaned, before, np.arange(3000.0), good, 'out', choice) == original
+    assert len(rusalt_claude.warnings) == (choice == 'salt')
+
+
+@pytest.mark.parametrize('options, choice', [
+    ([], 'ask'), (['--noninteractive'], 'suggested'),
+    (['--noninteractive', '--cosmics', 'salt'], 'salt')])
+def test_default_for_cosmic_rays(monkeypatch, options, choice):
+    given = {}
+    for name in ('interactive', 'interactive_standards', 'workdir'):
+        monkeypatch.setattr(rusalt_claude, name, None, raising=False)
+    monkeypatch.setattr(rusalt_claude.runlog, 'start', lambda: None)
+    monkeypatch.setattr(rusalt_claude, 'find_work', lambda name: 'work/SN')
+    monkeypatch.setattr(rusalt_claude, 'run', lambda **kwargs: given.update(kwargs))
+    monkeypatch.setattr(sys, 'argv', ['rusalt_claude.py', '--stages', 'clean',
+                                      *options])
+    rusalt_claude.main()
+    assert given['cosmicchoice'] == choice
 
 
 def test_no_sky_lines_keeps_the_wavelengths():

@@ -85,7 +85,7 @@ You are only asked this if it did, which mostly happens to bright targets:
 ![Spectrum before and after SALT's cosmic ray cleaning](tutorial/cosmics.png)
 
 The narrow dips in orange are not in the original frame, in blue, so they are false. Press
-Return to use the original.
+Return to use the original. With `--noninteractive`, that is done without asking.
 
 ### Which wavelengths?
 

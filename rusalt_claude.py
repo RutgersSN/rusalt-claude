@@ -2019,9 +2019,9 @@ def make_parser():
         '--noninteractive', action='store_true',
         help='Ask nothing: reduce all objects, let apall find and trace the '
         'brightest object by itself, use our own wavelengths if they are reliable, do '
-        'not correct them with sky lines, keep SALT\'s cosmic ray cleaning, and make '
-        'all changes of the clean stage. --wavelengths, --skylines and --cosmics '
-        'change that.')
+        'not correct them with sky lines, use the original of a frame if SALT\'s '
+        'cosmic ray cleaning has cut into the target, and make all changes of the '
+        'clean stage. --wavelengths, --skylines and --cosmics change that.')
     group.add_argument(
         '--interactive-standards', action='store_true',
         help='Extract standard stars interactively too. Otherwise apall always '
@@ -2050,7 +2050,7 @@ def make_parser():
         '--cosmics', default=None, choices=['ask', 'salt', 'suggested'],
         help="What to do with a frame in which SALT's cosmic ray cleaning has cut "
         "into the target: ask, keep SALT's frame, or use the original as "
-        'suggested. The default is to ask, or salt with --noninteractive.')
+        'suggested. The default is to ask, or suggested with --noninteractive.')
     group.add_argument(
         '--from-original', action='store_true',
         help="Use the original mbxgpP*.fits frames for all, and not SALT's cosmic "
@@ -2125,7 +2125,7 @@ def main():
         objname=args.object, wavesources=args.wavesol, brightstar=args.bright,
         xsub=args.xsub, fromoriginal=args.from_original,
         skychoice=args.skychoice or ('ask' if interactive else 'keep'),
-        cosmicchoice=args.cosmics or ('ask' if interactive else 'salt'),
+        cosmicchoice=args.cosmics or ('ask' if interactive else 'suggested'),
         wavechoice=args.wavelengths or ('ask' if interactive else 'suggested'),
         places=places)
     print('Thanks for using this pipeline!')

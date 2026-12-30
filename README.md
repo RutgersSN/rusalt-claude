@@ -254,7 +254,7 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | `--object NAME` | Reduce only this object. Add the night if it has several work folders: `SN2026ahvu-20261109` |
 | `--stages STAGES` | `all` (the default), one stage, a list (`extract,split1d`), a range (`lax-extract`), or a stage and all after it (`extract+`). See [Stages](#stages) |
 | **Questions** | |
-| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the brightest object by itself ([check that it is the target](#is-it-the-right-object)), [our own wavelengths](#salts-wavelengths-or-our-own) are used if they are reliable and not corrected with sky lines, SALT's cosmic ray cleaning is kept, and `clean` makes all its changes. `--wavelengths`, `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
+| `--noninteractive` | Ask nothing. All objects are reduced, `apall` extracts the brightest object by itself ([check that it is the target](#is-it-the-right-object)), [our own wavelengths](#salts-wavelengths-or-our-own) are used if they are reliable and not corrected with sky lines, the original of a frame is used if [SALT's cosmic ray cleaning cut into the target](#checking-salts-cosmic-ray-cleaning), and `clean` makes all its changes. `--wavelengths`, `--skylines`, `--cosmics` and `--clean-also` still work. To repeat stages, `--object` is needed if there are several objects |
 | `--interactive-standards` | Extract standard stars interactively too |
 | **Standard stars** | |
 | `--stdfolder FOLDER` | Use this standard star: its name in `work/`, the folder in which it was reduced, or a saved one such as `standards/20261109.900`. The default is the star reduced in the same run, or else the best saved one |
@@ -474,11 +474,14 @@ It then lists the wavelengths, shows a plot (also saved in `rec/`) and offers
 to use the original for that frame only. Our `lax` stage cleans it instead, with
 the gentle `--bright` settings. The limits are at the top of `cosmics.py`.
 
-`--cosmics suggested` switches such frames without asking, and `--cosmics salt`
-keeps them. With `--noninteractive` they are kept, and a warning is repeated at
-the end of the run. The brightest row is taken to be the target. If the original
-is missing, only a rougher count of flagged pixels is made. A frame that SALT also
-flat-fielded cannot be compared.
+`--cosmics suggested` uses the original for such frames without asking. This is the
+default with `--noninteractive`, and for standard stars. `--cosmics salt` keeps SALT's
+frames, and a warning is repeated at the end of the run. The brightest row is taken to be
+the target.
+
+If the original is missing, SALT's frame is used in any case. Only a rougher count of
+flagged pixels is made then, with a warning if there are too many on the target. A frame
+that SALT also flat-fielded cannot be compared, and SALT's is used too.
 
 ## Bad pixels
 
@@ -806,6 +809,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The main changes from version 1.1:
 - **[Our own wavelengths](#salts-wavelengths-or-our-own)** can replace SALT's, which are a few A off at the ends of the
   slit and below 4000 A. You are asked, with a plot. **With `--noninteractive` this is now the
   default.** `--wavelengths salt` gives the old result.
+- **False dips from SALT's cosmic ray cleaning** are now also avoided with `--noninteractive`:
+  if it cut into the target, the original frame is used. `--cosmics salt` gives the old result.
 - **[Quicklook data](#quicklook-data-wavelengths-from-the-arcs)**, which SALT has not wavelength
   calibrated yet, can be reduced. The wavelengths are worked out from the arcs without
   questions, with plots to check them. (The old `--fastred` is not needed.)
