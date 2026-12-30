@@ -4,7 +4,7 @@
 name: rusalt_claude
 channels:
   - conda-forge
-  - nodefaults     # not also Anaconda's own channel
+  - nodefaults     # for older versions of conda; install.sh does the same for newer ones
 dependencies:
   - python=3.12
   - numpy
