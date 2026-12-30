@@ -366,7 +366,7 @@ spectrum that combines several exposures:
 | Exposure | The total, and the number of exposures with their average length, or each length if they differ |
 | Airmass | Average over the exposures |
 | Signal/noise | The median over the spectrum, for one [resolution element](#resolution-and-signal-to-noise) |
-| Resolving power | The wavelength divided by the resolution, at the blue and the red end |
+| Resolving power | The wavelength divided by the resolution: the smallest and the largest, with the approximate wavelengths where they are. It increases with wavelength, because the resolution in A is nearly the same everywhere |
 | Grating angles | All that were combined. `(2x)` means that there were two exposures at this angle |
 | Sampling | The step in wavelength from one pixel of the spectrum to the next. These are binned pixels, and the binning is in brackets: in wavelength, and along the slit |
 | Resolution | The [FWHM of the sky lines](#resolution-and-signal-to-noise): the smallest and the largest, if the exposures differ |

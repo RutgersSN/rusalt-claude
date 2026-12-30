@@ -161,8 +161,11 @@ def quality_rows(quality, wave, wide):
     if width is None:
         return '', '', ''
     power = wave / width
-    # Round numbers: the width is not known better than a few percent
-    power = [float('%.2g' % value) for value in (power.min(), power.max())]
+    # The smallest and the largest, with the wavelengths where they are. Round numbers:
+    # the width is not known better than a few percent
+    power = ' \N{EN DASH} '.join('%.0f (%.0f \N{ANGSTROM SIGN})' % (
+        float('%.2g' % power[i]), ROUND * round(wave[i] / ROUND))
+        for i in (np.argmin(power), np.argmax(power)))
     signal = ''
     if quality.signal is not None:
         signal = '%.3g per ' % quality.signal + (
@@ -171,7 +174,7 @@ def quality_rows(quality, wave, wide):
     more, less = ('\N{GREATER-THAN OR EQUAL TO} ', '\N{LESS-THAN OR EQUAL TO} '
                   ) if wide else ('', '')
     return (less + span(width.max() if wide else width.min(), width.max(), '%.1f') +
-            ' \N{ANGSTROM SIGN} FWHM (sky lines)', more + span(*power, '%.0f'), signal)
+            ' \N{ANGSTROM SIGN} FWHM (sky lines)', more + power, signal)
 
 
 def summary(header, exposures, wave, flux, error, quality=UNKNOWN):
