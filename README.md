@@ -540,11 +540,15 @@ everywhere and 0.3 A typically, and changes the sensitivity by up to 1%.
 
 ## Cleaning the final spectrum
 
-The `clean` stage replaces three kinds of defects and leaves `final.fits` as it is:
+The `clean` stage replaces four kinds of defects and leaves `final.fits` as it is:
 
 - **Spikes and dips of a few pixels**, such as missed cosmic rays, anywhere. They
   must be clearly narrower than a line can be with this slit, more than 6 times
   the noise and more than 1.5% of the flux.
+- **Wider ones that only one exposure has**, up to about 2.5 times the width of a line. A
+  real line is in every exposure. They must be more than 5% of the flux in that exposure and 8
+  times the noise. Where there is only one exposure, their edges must be steeper than those
+  of any line or blend of lines can be.
 - **Residuals of bright sky lines**, only at the wavelengths of those lines.
 - **Residuals of the telluric correction**, only in its bands and in the water band
   at 8212-8245 A, which the correction does not cover.
@@ -615,12 +619,15 @@ that SALT also flat-fielded cannot be compared, and SALT's is used too.
 
 A few real cosmic rays hit the target itself. SALT's cleaning replaces such pixels with a
 value from their surroundings, which is far too low in the bright middle of the trace. That
-leaves a dip in the spectrum that is nearly as wide as a line, so the `clean` stage leaves it.
+leaves a dip in the spectrum that is nearly as wide as a line, so its width does not show that it
+is false.
 
 The `fixpix` stage finds these places in the frames. Only a few rows are spoiled, so the other
 rows of the trace, and its profile at the wavelengths next to it, tell how much light there
 should be. The spoiled pixels get that value. It also removes what is left of a
-cosmic ray on the trace. The terminal and the log list the wavelengths.
+cosmic ray on the trace. The terminal and the log list the wavelengths. If a dip is not sharp
+enough to be repaired here, the `clean` stage can still find it, by
+[comparing the exposures](#cleaning-the-final-spectrum), and replaces it by a smooth curve.
 
 Lines of the target or its host galaxy are kept, even if they are only in some of the rows:
 a place is only changed if it is sharper than a line, or lines close together, can be. Of the narrow lines that we added
@@ -956,7 +963,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   if you [traced that star](#a-faint-target-trace-the-alignment-star).
 - **Narrow dips from cosmic rays on the target are repaired** in the 2D frames, by the `fixpix`
   stage. [They came from SALT's cleaning](#cosmic-rays-on-the-trace), and were too wide for the
-  `clean` stage. To repair an earlier reduction, repeat it from `fixpix+`.
+  `clean` stage. It now also finds wide spikes and dips, by
+  [comparing the exposures](#cleaning-the-final-spectrum). To repair an earlier reduction, repeat it from `fixpix+`.
 - **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
   finished reductions. `install.sh` adds the command to the environment.
 - **`install.sh` only uses conda-forge.** With a new Miniconda or Anaconda, it no longer asks to

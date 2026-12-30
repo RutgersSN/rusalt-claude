@@ -1886,6 +1886,17 @@ def sky_strength(wave, bcv):
     return total / np.maximum(count, 1)
 
 
+def single_exposures(wave, bcv):
+    """The spectra that were combined, at the wavelengths wave, and nan elsewhere."""
+    spectra = []
+    for f in sorted(glob('trm/sci*c?.fits')):
+        lam, flux, _ = spectrum_of(f)
+        # the outermost pixels are bad
+        spectra.append(np.interp(wave, lam[3:-3] * (1 + bcv / 299792.458), flux[3:-3],
+                                 left=np.nan, right=np.nan))
+    return spectra
+
+
 def line_width(step):
     """FWHM of a line (A), from the sky lines, for pixels of step A."""
     widths = [skywave.line_width(f) for f in sorted(glob('wav/sci*wav*.fits'))]
@@ -2010,8 +2021,8 @@ def clean_target(places):
                              where=flux != 0)
     width = line_width(wave[1] - wave[0])
     edits = cleaning.Edits(wave, flux, *cleaning.clean(
-        wave, flux, sky_strength(wave, header.get('BCV', 0.0)),
-        transmission, width), width)
+        wave, flux, sky_strength(wave, header.get('BCV', 0.0)), transmission, width,
+        single_exposures(wave, header.get('BCV', 0.0))), width)
     print('Proposed changes to final.fits:' if edits.items else
           'Nothing was found that needs to be cleaned')
     for number in edits.numbers():

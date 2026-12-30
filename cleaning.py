@@ -4,7 +4,9 @@ Three kinds of defects are replaced:
 
 * Spikes and dips of a few pixels, such as missed cosmic rays, anywhere.  A real
   line cannot be narrower than the resolution, so only features that a narrower
-  shape fits better than a line are taken.
+  shape fits better than a line are taken.  Wider ones are taken too if the other
+  exposures at the same wavelength do not have them.  Where there is only one
+  exposure, their edges must be steeper than those of any blend of lines.
 * Residuals of sky lines, only where the sky lines are bright compared to the
   target.
 * Residuals of the telluric correction, only where the atmosphere absorbs.
@@ -23,9 +25,9 @@ import re
 
 import numpy as np
 from scipy.linalg import solveh_banded
-from scipy.ndimage import (binary_closing, binary_dilation, gaussian_filter1d,
-                           label, median_filter, minimum_filter1d,
-                           percentile_filter)
+from scipy.ndimage import (binary_closing, binary_dilation, binary_erosion,
+                           gaussian_filter1d, label, maximum_filter1d,
+                           median_filter, minimum_filter1d, percentile_filter)
 
 from skywave import finish_plot
 
@@ -35,6 +37,14 @@ MIN_SPIKE = 0.015        # at least this fraction of the flux,
 BETTER = 0.5             # and leaves this fraction of a line's residuals
 NARROW = 0.65            # a feature this much sharper than a sky line is not real
 SHARPEST = 0.8           # a target's lines can be this much sharper (good seeing)
+# A wider spike or dip is in one exposure only. There it is
+ONE_EXPOSURE = 8.0       # this many times the noise of the comparison,
+MIN_ONE_EXPOSURE = 0.05  # at least this fraction of the flux,
+OTHERS = 0.3             # and more than this fraction of it is in no other exposure
+# With one exposure, this fraction of it does not fit any blend of lines,
+UNLIKE_LINES = 0.2
+STEEP = 8.0              # and that is this many times what is usual around it
+WIDEST_SPIKE = 2.5       # both are at most this many line widths wide
 RESIDUAL = 5.0           # a residual is at its worst this many times the noise,
 MIN_RESIDUAL = 0.05      # and at least this fraction of the flux
 EDGE = 2.0               # and ends where it is this many times the noise
@@ -120,6 +130,140 @@ def find_spikes(flux, width):
     return bad
 
 
+def _windows(flux, half):
+    """The flux in a window around every pixel."""
+    return np.lib.stride_tricks.sliding_window_view(
+        np.pad(flux, half, mode='edge'), 2 * half + 1)
+
+
+def _heights(flux, width):
+    """Height of a spike or dip at every pixel, as a fraction of the flux.
+
+    One row for each of a few widths, up to that of a line (width, in pixels).
+    """
+    half = int(np.ceil(2 * width))
+    x = np.arange(-half, half + 1)
+    base, windows = np.vander(x / half, 3), _windows(flux, half)
+    shapes = [np.exp(-0.5 * (x * FWHM / width / fraction) ** 2)
+              for fraction in (0.4, 0.7, 1.0)]
+    height = np.array([windows @ np.linalg.pinv(np.column_stack([base, shape]))[-1]
+                       for shape in shapes])
+    return height / np.maximum(np.abs(median_filter(flux, 51)), 1e-99)
+
+
+def _usual(values):
+    """The usual size of values, around every pixel."""
+    return np.maximum(1.4826 * median_filter(np.abs(values), 201), 1e-4)
+
+
+def _whole(exposure, width):
+    """Where a line would be entirely in an exposure, and not cut off by its end."""
+    size = 2 * int(np.ceil(width)) + 1
+    return binary_erosion(np.isfinite(exposure), np.ones(size))
+
+
+def _in_one_exposure(flux, exposures, width):
+    """How clearly each pixel is in a spike that only one exposure has, or 0.
+
+    A real line is in every exposure.  The exposures are nan where they have no data.
+    """
+    found, seen = np.zeros(len(flux)), []
+    for exposure in exposures:
+        there = np.isfinite(exposure)
+        if there.sum() > 60:
+            heights = _heights(np.interp(np.arange(len(flux)), np.where(there)[0],
+                                         exposure[there]), width)
+            seen.append((heights, np.array([_usual(row) for row in heights]),
+                         _whole(exposure, width)))
+    combined = _heights(flux, width)
+    for i, (height, noise, there) in enumerate(seen):
+        sign = np.sign(height)
+        compared, ratio = np.zeros(len(flux), dtype=bool), np.full(height.shape, np.inf)
+        for j, (other, its_noise, also) in enumerate(seen):
+            if j == i:
+                continue
+            compared |= also
+            # The same, here or in the next pixel
+            same = maximum_filter1d(other * sign, 3, axis=1)
+            here = np.where(same < OTHERS * np.abs(height),
+                            np.abs(height) / np.hypot(noise, its_noise), 0)
+            ratio = np.where(also, np.minimum(ratio, here), ratio)
+        # It must also be left in the combined spectrum
+        good = (there & compared & (ratio > ONE_EXPOSURE) &
+                (np.abs(height) > MIN_ONE_EXPOSURE) & (combined * sign > MIN_SPIKE))
+        found = np.maximum(found, np.where(good, ratio, 0).max(axis=0))
+    return found
+
+
+def _too_steep(flux, width):
+    """How clearly each pixel is near something that no blend of lines can be, or 0."""
+    half = int(np.ceil(1.6 * width))
+    x = np.arange(-half, half + 1)
+    base, windows = np.vander(x / half, 3), _windows(flux, half)
+    centres = np.arange(-half - width, half + width + 0.1, 0.35 * width)
+    lines = np.exp(-0.5 * ((x[:, None] - centres) * FWHM / width / SHARPEST) ** 2)
+    blends, size, _ = np.linalg.svd(np.column_stack([base, lines]),
+                                    full_matrices=False)
+
+    def left(terms):
+        """Scatter around the best combination of the terms."""
+        rest = windows - (windows @ terms) @ terms.T
+        return np.sqrt((rest ** 2).sum(axis=1) / (len(x) - terms.shape[1]))
+
+    unlike = left(blends[:, size > 0.005 * size[0]])
+    clear = unlike / np.maximum(median_filter(unlike, 301), 1e-99)
+    return np.where((clear > STEEP) & (
+        unlike > UNLIKE_LINES * left(np.linalg.qr(base)[0])), clear, 0)
+
+
+def find_wide_spikes(wave, flux, exposures, width, allowed):
+    """Spikes and dips about as wide as a line, that cannot be real.
+
+    exposures are the spectra that were combined, on the wavelengths wave, and nan where
+    they have no data.  width is the FWHM of a line (A), and allowed says in which
+    pixels to look.  Returns a list with the pixels of each.
+    """
+    if not len(exposures):
+        return []
+    flux, exposures = flux.copy(), [exposure.copy() for exposure in exposures]
+    size = width / (wave[1] - wave[0])
+    whole = [_whole(exposure, size) for exposure in exposures]
+    single = np.sum(whole, axis=0) == 1
+    allowed, every, spikes = allowed.copy(), np.arange(len(flux)), []
+    for _ in range(50):                  # the clearest first: it disturbs those near it
+        clear = _in_one_exposure(flux, exposures, size) * allowed
+        if not clear.any():
+            # In the exposure itself: where another one ends, the combined spectrum can
+            # have a step
+            clear = np.zeros(len(flux))
+            for exposure, inside in zip(exposures, whole):
+                there = np.isfinite(exposure)
+                if there.sum() > 60:
+                    clear[there] = np.maximum(clear[there], _too_steep(
+                        exposure[there], size) * (allowed & single & inside)[there])
+            if not clear.any():
+                break
+            # That is the same all around the feature, so take its middle
+            near = np.abs(every - clear.argmax()) <= 1.6 * size + 1
+            place = int(np.median(np.where(near & (clear > 0))[0]))
+        else:
+            place = clear.argmax()
+        pixels = find_feature(wave, flux, wave[place], width)
+        if pixels is None or len(pixels) > WIDEST_SPIKE * size + 2 or \
+                not allowed[pixels].all():
+            allowed[max(place - int(size), 0):place + int(size) + 1] = False
+            continue
+        spikes.append(pixels)
+        allowed[pixels] = False
+        bad = np.isin(every, pixels)
+        for spectrum in [flux] + exposures:
+            here = bad & np.isfinite(spectrum)
+            good = ~bad & np.isfinite(spectrum)
+            if here.any() and good.any():
+                spectrum[here] = np.interp(every[here], every[good], spectrum[good])
+    return spikes
+
+
 def smooth(flux, weight, scale):
     """Smooth curve that keeps features wider than scale (pixels).
 
@@ -146,16 +290,18 @@ def _noise(flux, reliable):
     return np.interp(np.arange(len(flux)), centres, values)
 
 
-def clean(wave, flux, lines, transmission, width):
+def clean(wave, flux, lines, transmission, width, exposures=()):
     """Clean a spectrum.
 
     lines is the strength of the sky lines (from line_strength), transmission is
     the telluric correction that was used, and width is the FWHM of a line (A).
+    exposures are the spectra that were combined, on the same wavelengths, and nan where
+    they have no data.
     Returns the cleaned flux and what was done to each pixel (0 or a key of KINDS).
     """
     step = wave[1] - wave[0]
     pixels = np.arange(len(flux))
-    width = width / step
+    line, width = width, width / step
     done = np.zeros(len(flux), dtype=int)
     done[find_spikes(flux, width)] = 1
     cleaned = np.interp(pixels, pixels[done == 0], flux[done == 0])
@@ -175,6 +321,11 @@ def clean(wave, flux, lines, transmission, width):
     telluric = TELLURIC_ERROR * absorbed * level
     error = np.sqrt(noise ** 2 + sky ** 2 + telluric ** 2)
     zone = np.hypot(sky, telluric) > noise
+    # Exposures also differ in how well the sky and the atmosphere were removed
+    for spike in find_wide_spikes(wave, cleaned, exposures, line,
+                                  np.hypot(sky, telluric) < MIN_SPIKE * level):
+        done[spike] = 1
+        cleaned[spike] = bridge(cleaned, spike, done > 0)
 
     robust = np.ones(len(flux))
     for _ in range(8):

@@ -65,6 +65,67 @@ def test_real_lines_are_kept(fwhm, height):
         assert not done[np.abs(WAVE - centre) < fwhm].any()
 
 
+def exposures(flux, noise=0.005):
+    """Two exposures. Both have 4600-7000 A, and the rest is in one of them only."""
+    rng = np.random.default_rng(5)
+    both = [flux * (1 + rng.normal(0, noise, len(WAVE))) for _ in range(2)]
+    both[0][WAVE > 7000], both[1][WAVE < 4600] = np.nan, np.nan
+    return both
+
+
+def run_exposures(both, sky=0 * WAVE):
+    """Clean their average."""
+    return cleaning.clean(WAVE, np.nanmean(both, axis=0), sky, 0 * WAVE + 1, WIDTH, both)
+
+
+@pytest.mark.parametrize('size, height', [(5, -0.3), (6, 0.2), (8, -0.4)])
+@pytest.mark.parametrize('which', [0, 1])
+def test_wide_spikes_in_one_exposure_are_removed(which, size, height):
+    smooth, _ = spectrum()
+    both = exposures(smooth)
+    places = range(800, 2900, 300)
+    for start in places:
+        both[which][start:start + size] *= 1 + height
+    cleaned, done = run_exposures(both)
+    for start in places:
+        assert (done[start:start + size] == 1).all()
+    assert (done > 0).sum() < len(places) * (size + 10)
+    assert np.abs(cleaned / smooth - 1).max() < 0.03
+
+
+@pytest.mark.parametrize('fwhm', [5.5, 6.5, 9.0])
+@pytest.mark.parametrize('height', [-0.5, 0.1, 3.0])
+def test_real_lines_in_all_exposures_are_kept(fwhm, height):
+    """Also if they differ in strength, or are cut off where an exposure ends."""
+    smooth, _ = spectrum()
+    both = exposures(smooth)
+    centres = [4300, 4590, 4603, 5000, 5400, 5406, 6200, 6990, 7003, 7800]
+    for flux, strength in zip(both, (1, 0.75)):
+        for centre in centres:
+            flux *= 1 + strength * height * line(centre + 0.3, fwhm)
+    _, done = run_exposures(both)
+    for centre in centres:
+        assert not done[np.abs(WAVE - centre) < fwhm].any()
+
+
+def test_steep_edges_are_found_in_a_single_exposure():
+    smooth, _ = spectrum()
+    both = exposures(smooth)
+    both[1][3500:3507] *= 0.7
+    cleaned, done = run_exposures(both)
+    assert (done[3500:3507] == 1).all() and (done > 0).sum() < 17
+    assert np.abs(cleaned / smooth - 1).max() < 0.03
+
+
+def test_differences_at_bright_sky_lines_are_left_to_their_own_limits():
+    """3% is less than what is expected at such a sky line."""
+    smooth, _ = spectrum()
+    both = exposures(smooth, 0.001)
+    both[0] *= 1 + 0.06 * line(5577, WIDTH)
+    assert run_exposures(both)[1].any()
+    assert not run_exposures(both, 20 * line(5577, 2 * WIDTH))[1].any()
+
+
 def test_residuals_are_removed_only_where_expected():
     smooth, flux = spectrum()
     sky, transmission = 20 * line(5577, WIDTH), 1 - 0.7 * line(7605, 30)

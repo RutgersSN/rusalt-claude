@@ -282,8 +282,9 @@ If your target is too faint to be traced, for example on top of a bright galaxy,
 ### Cleaning a fainter target
 
 There is more to clean here. Cosmic rays that hit the target left several narrow dips, for example at
-4936 and 5594 A. The pipeline [repairs those in the frames](README.md#cosmic-rays-on-the-trace), and
-lists them when it does, so they are no longer in the spectrum.
+4230 and 5594 A. The pipeline [repairs those in the frames](README.md#cosmic-rays-on-the-trace), and
+lists them when it does, so they are no longer in the spectrum. If it leaves one, `clean` compares
+the exposures, and lists what only one of them has as a spike.
 
 The automatic list missed two residuals of sky lines, at 6572 and 6607 A. We dragged across each of
 them, and answered `yes`:
