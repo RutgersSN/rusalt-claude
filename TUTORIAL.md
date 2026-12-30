@@ -6,7 +6,7 @@ They are the cases you will usually meet:
 1. [A night with a target and a standard star](#1-a-target-and-its-standard-star)
 2. [A night with only a target](#2-a-night-with-only-a-target)
 3. [A standard star observed on its own](#3-a-standard-star-observed-on-its-own)
-4. [A quicklook right after the night](#4-a-quicklook-right-after-the-night)
+4. [A quicklook during the night](#4-a-quicklook-during-the-night)
 
 Do the first one in full, because the others only explain what is different. The data are
 not included, so use your own archives and change the names. The [README](README.md) has the
