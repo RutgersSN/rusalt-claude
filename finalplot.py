@@ -73,12 +73,12 @@ def exposure_times(header, exposures):
     if total is None:
         return ''
     times = [number(h, 'EXPTIME') for h in exposures]
-    words = '%.0f s' % total
+    words = '%.0f sec' % total
     if len(times) > 1 and None not in times:
         if max(times) - min(times) < 1:
-            words += ' (%d x %.0f s)' % (len(times), np.mean(times))
+            words += ' (%d x %.0f sec)' % (len(times), np.mean(times))
         else:
-            words += ' (%s s)' % ' + '.join('%.0f' % t for t in times)
+            words += ' (%s)' % ' + '.join('%.0f' % t for t in times)
     return words
 
 

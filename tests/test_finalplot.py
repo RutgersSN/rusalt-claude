@@ -117,7 +117,7 @@ def test_summary():
     # The first start and the last end, which is the next day
     assert found['Observed (UTC)'] == '2026-11-09 23:30 to 2026-11-10 00:05'
     assert found['MJD-OBS'] == '61353.98611 (mean start)'
-    assert found['Exposure'] == '1800 s (3 x 600 s)'
+    assert found['Exposure'] == '1800 sec (3 x 600 sec)'
     assert found['Grating angles'] == '13.25°, 20.00°\N{NO-BREAK SPACE}(2x)'
     assert found['Slit width'] == '1.5"'
     assert found['Sampling'] == '0.94 \N{ANGSTROM SIGN} per binned pixel (2x4)'
@@ -140,7 +140,7 @@ def test_summary_with_different_settings():
         exposure(15.125, '20:00:00', 300.0),
         exposure(48.0, '20:10:00', 900.0, GRATING='PG2300', MASKID='PL0100N001')])
     assert found['Grating'] == 'PG0900, PG2300'
-    assert found['Exposure'] == '1800 s (300 + 900 s)'
+    assert found['Exposure'] == '1800 sec (300 + 900)'
     assert found['Slit width'] == '1.5", 1"'
 
 
