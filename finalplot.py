@@ -1,6 +1,8 @@
 # Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """The plot of the finished spectrum, with a summary of the observation.
 
+A standard star is also compared with its reference.
+
 Everything in the summary comes from the headers. What a header does not have is left
 out, so that a missing keyword never stops the pipeline.
 """
@@ -14,7 +16,7 @@ from scipy.ndimage import median_filter
 
 import saltwave
 
-INK, GREY, LIGHT, BLUE = '#191919', '#666666', '#e4e4e4', '#257de0'
+INK, GREY, BLUE, ORANGE = '#191919', '#666666', '#257de0', '#f47230'
 # The strongest telluric absorption (A, in air), which is marked in the plot
 TELLURIC = [(6865., 6950.), (7590., 7700.)]
 # The limits on the wavelength axis are multiples of this (A)
@@ -159,7 +161,7 @@ def summary(header, exposures, wave, flux, error):
          ('in degrees', degrees),
          ('Proposal', different([text(header, 'PROPID'), text(header, 'PROPOSER')])),
          ('Slit width', slits),
-         ('Position angle', '' if angle is None else short(angle) +
+         ('Position angle', '' if angle is None else '%.1f' % angle +
           '\N{DEGREE SIGN}')],
         [('Observed (UTC)', when or text(header, 'DATE-OBS')[:16].replace('T', ' ')),
          ('MJD-OBS', '' if mjd is None else '%.5f' % mjd + (
@@ -206,11 +208,77 @@ def flux_limits(flux, error):
     return low - (0.03 * (high - low) if low < 0 else 0), high + 0.08 * (high - low)
 
 
-def make(filenames, title, name, wave, flux, error, header, exposures):
+def compare(wave, flux, refwave, refflux):
+    """Compare a standard star with its reference, averaged over the same wavelengths.
+
+    Most references have a value every 50 A, which is an average over that range. Those
+    with finer steps are averaged over 25 A, as is the spectrum. Returns the middle of
+    each range that the spectrum covers, the reference there, and the spectrum divided
+    by the reference.
+    """
+    step = np.median(np.diff(refwave))
+    coarse = step >= 10
+    width = step if coarse else 25.0
+    centres = refwave if coarse else np.arange(
+        np.ceil(refwave[0] / width), refwave[-1] / width) * width
+    found = []
+    for centre in centres:
+        if centre - width / 2 < wave[0] or centre + width / 2 > wave[-1]:
+            continue
+        here = np.abs(wave - centre) <= width / 2
+        there = np.abs(refwave - centre) <= width / 2
+        expected = np.mean(refflux[there]) if there.any() else np.nan
+        if np.isfinite(flux[here]).any() and expected > 0:
+            found.append((centre, expected, np.nanmean(flux[here]) / expected))
+    return np.array(found).reshape(-1, 3).T
+
+
+def draw_ratio(axis, points, note, bands):
+    """The lower panel for a standard star: the spectrum divided by its reference.
+
+    In the telluric bands a reference can still have the absorption that was removed
+    from the spectrum. So the points there are open, and do not count.
+    """
+    wave, _, ratio = points
+    half = np.diff(wave).min() / 2 if len(wave) > 1 else 0
+    inside = np.zeros(len(wave), dtype=bool)
+    for first, last in bands:
+        inside |= (wave + half > first) & (wave - half < last)
+    counted = ratio[~inside]
+    reach = np.clip(2 * np.abs(counted - 1).max(), 0.05, 0.5) if len(counted) else 0.5
+    axis.axhline(1, color=GREY, lw=0.6)
+    axis.plot(wave[~inside], ratio[~inside], 'o', color=ORANGE, ms=3.5)
+    beyond = np.abs(ratio - 1) > reach
+    axis.plot(wave[inside & ~beyond], ratio[inside & ~beyond], 'o', color=ORANGE,
+              mfc='none', ms=3.5)
+    # Off the scale: an arrow at the edge
+    for chosen, marker, place in ((ratio > 1, '^', 0.97), (ratio < 1, 'v', 0.03)):
+        here = beyond & chosen
+        axis.plot(wave[here], np.full(here.sum(), place), marker, color=ORANGE,
+                  mfc='none', ms=5, transform=axis.get_xaxis_transform())
+    axis.set_ylim(1 - reach, 1 + reach)
+    axis.set_ylabel('flux / reference')
+    if inside.any():
+        note += '\n' * bool(note) + ('Open: in the telluric bands, which the reference '
+                                     'can still have. An arrow is off the scale')
+    axis.text(0.01, 0.05, note, transform=axis.transAxes, fontsize=8, color=GREY,
+              va='bottom', parse_math=False)
+    if len(counted):
+        axis.text(0.99, 0.05, 'median %.3f, scatter %.1f%% (rms)' % (
+            np.median(counted), 100 * np.std(counted)), transform=axis.transAxes,
+            fontsize=8.5, color=INK, va='bottom', ha='right')
+
+
+def make(filenames, title, name, wave, flux, error, header, exposures,
+         reference=None, note='', bands=()):
     """Save the plot under each of the filenames; their ends say in which format.
 
-    error can be None. title is the object, and name the file with the spectrum.
+    error can be None. title is the object, and name the file with the spectrum. For a
+    standard star, reference has the name, wavelengths and fluxes of its table, and note
+    is written in the comparison. bands are the telluric bands that were corrected.
     """
+    points = compare(wave, flux, *reference[1:]) if reference else np.empty((3, 0))
+    compared = points.shape[1] > 0
     # Without pyplot, so that this needs no display and leaves open windows alone
     from matplotlib import rc_context
     from matplotlib.figure import Figure
@@ -242,8 +310,11 @@ def make(filenames, title, name, wave, flux, error, header, exposures):
             bottom = min(bottom, place)
 
         # The spectrum gets the rest of the page, with the legend just above it
-        axis = figure.add_axes((0.075, 0.085, 0.90, bottom - 0.03 - 0.085))
+        foot = 0.30 if compared else 0.085
+        axis = figure.add_axes((0.075, foot, 0.90, bottom - 0.03 - foot))
         low, high = flux_limits(flux, error)
+        if compared:
+            high = max(high, 1.05 * points[1].max())
         power = int(np.floor(np.log10(high)))
         scale = 10.0 ** power
         first, last = wavelength_limits(wave)
@@ -261,16 +332,26 @@ def make(filenames, title, name, wave, flux, error, header, exposures):
         if error is not None:
             axis.plot(wave, error / scale, color=BLUE, lw=0.8,
                       label='uncertainty (1\N{GREEK SMALL LETTER SIGMA})')
+        if compared:
+            axis.plot(points[0], points[1] / scale, 'o', color=ORANGE, ms=3.5,
+                      label='reference (%s)' % reference[0])
+        if error is not None or compared:
             axis.legend(frameon=False, loc='lower right', bbox_to_anchor=(1.0, 1.01),
-                        ncols=2, borderaxespad=0, fontsize=9, labelcolor=INK)
-        axis.set_xlim(first, last)
+                        ncols=3, borderaxespad=0, fontsize=9, labelcolor=INK)
         axis.set_ylim(low / scale, high / scale)
-        axis.minorticks_on()
-        if last - first > 3000:
-            axis.xaxis.set_minor_locator(MultipleLocator(ROUND))
-        axis.tick_params(which='both', direction='in', top=True, right=True,
-                         color=GREY, labelcolor=INK)
-        axis.set_xlabel('Wavelength in air, barycentric (\N{ANGSTROM SIGN})')
+        panels = [axis]
+        if compared:
+            panels.append(figure.add_axes((0.075, 0.085, 0.90, foot - 0.10)))
+            draw_ratio(panels[1], points, note, bands)
+        for panel in panels:
+            panel.set_xlim(first, last)
+            panel.minorticks_on()
+            if last - first > 3000:
+                panel.xaxis.set_minor_locator(MultipleLocator(ROUND))
+            panel.tick_params(which='both', direction='in', top=True, right=True,
+                              color=GREY, labelcolor=INK)
+            panel.tick_params(labelbottom=panel is panels[-1])
+        panels[-1].set_xlabel('Wavelength in air, barycentric (\N{ANGSTROM SIGN})')
         axis.set_ylabel(r'$F_\lambda$ ($10^{%d}$ erg cm$^{-2}$ s$^{-1}$ '
                         '\N{ANGSTROM SIGN}$^{-1}$)' % power)
         for filename in filenames:

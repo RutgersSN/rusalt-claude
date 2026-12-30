@@ -5,7 +5,8 @@ The curves of each night and grating are in a folder with the date and the grati
     standards/20261109.900/std/std13.25sens0036c1.dat   sensitivity (angle, frame, chip)
     standards/20261109.900/tel/telcor.dat               telluric correction
 
-A folder is never changed once it is there.  If the same night is reduced again
+The plot stage adds a plot of the star. The curves in a folder are never changed once
+they are there.  If the same night is reduced again
 with another result, that is saved as 20261109.900_2, which is then preferred.
 
 Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
@@ -57,11 +58,10 @@ def _contents(files):
     return found
 
 
-def save(work, folder):
-    """Copy a standard star's curves from its work folder; returns the new folders.
+def _curves(work):
+    """What to save from a work folder, as {folder name: {name: file}}.
 
-    There is one for each night and grating. Nothing is copied if the same result
-    was saved before.
+    There is one folder for each night and grating.
     """
     groups = {}
     for path in sorted(glob(os.path.join(work, 'std', '*.dat'))):
@@ -74,25 +74,52 @@ def save(work, folder):
                               grating_number(header['GRATING']))
             groups.setdefault(name, {})[
                 os.path.join('std', os.path.basename(path))] = path
-    if not groups:
-        print('WARNING: there are no sensitivity curves to save')
     telluric = os.path.join(work, 'tel', 'telcor.dat')
     telluric_error = os.path.join(work, 'tel', 'telerr.dat')
-    saved = []
-    for name, files in groups.items():
+    for files in groups.values():
         if os.path.exists(telluric):
             files[os.path.join('tel', 'telcor.dat')] = telluric
             if os.path.exists(telluric_error):
                 files[os.path.join('tel', 'telerr.dat')] = telluric_error
-        else:
+    return groups
+
+
+def _same(files, saved):
+    """Whether the folder saved has the same curves as files."""
+    return _contents(files) == _contents(
+        {f: os.path.join(saved, f) for f in files
+         if os.path.exists(os.path.join(saved, f))})
+
+
+def saved_as(work, folder):
+    """The folders in which the present curves of a work folder were saved."""
+    found = []
+    for name, files in _curves(work).items():
+        versions = [path for path in glob(os.path.join(escape(folder), name + '*'))
+                    if FOLDER.match(os.path.basename(path)) and _same(files, path)]
+        found += sorted(versions, key=lambda path: int(
+            FOLDER.match(os.path.basename(path)).group(3) or 1))[-1:]
+    return found
+
+
+def save(work, folder):
+    """Copy a standard star's curves from its work folder; returns the new folders.
+
+    There is one for each night and grating. Nothing is copied if the same result
+    was saved before.
+    """
+    groups = _curves(work)
+    if not groups:
+        print('WARNING: there are no sensitivity curves to save')
+    saved = []
+    for name, files in groups.items():
+        if os.path.join('tel', 'telcor.dat') not in files:
             print('WARNING: there is no telluric correction to save')
         versions = [name]
         while os.path.exists(os.path.join(folder, versions[-1])):
             versions.append('%s_%d' % (name, len(versions) + 1))
         new = os.path.join(folder, versions.pop())
-        same = [v for v in versions if _contents(files) == _contents(
-            {f: os.path.join(folder, v, f) for f in files
-             if os.path.exists(os.path.join(folder, v, f))})]
+        same = [v for v in versions if _same(files, os.path.join(folder, v))]
         if same:
             print('Already saved in ' + os.path.join(folder, same[-1]))
             continue

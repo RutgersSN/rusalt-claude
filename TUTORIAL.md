@@ -353,7 +353,14 @@ At the end:
 Saved the standard star in .../standards/20261207.900
 ```
 
-That is all. There is no finished spectrum of a standard star.
+That is all. There is no finished spectrum of a standard star, but the same folder has a plot of
+it, `EG21-SALT-20261207.png` and `.pdf`. It compares the star with its reference: the ratio
+at the bottom should be close to 1, except in the telluric bands (the open points). The README says
+[what this does and does not test](README.md#the-plot-of-a-standard-star).
+
+![A standard star compared with its reference](tutorial/standard.png)
+
+This is that plot for LTT7987 from [example 1](#1-a-target-and-its-standard-star).
 
 **Using it.** New targets use the saved star from the closest night by themselves. To choose
 this one for a target that you already reduced, calibrate that again:

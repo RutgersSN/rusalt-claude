@@ -187,3 +187,137 @@ def test_negative_and_empty_flux():
 def test_real_lines_are_not_cut_off():
     line = 2e-14 * np.exp(-0.5 * ((WAVE - 6563) * 2.3548 / 5) ** 2)
     assert finalplot.flux_limits(FLUX + line, ERROR + line / 20)[1] > (FLUX + line).max()
+
+
+@pytest.fixture
+def star(night, monkeypatch):
+    """The same for a standard star, calibrated with its own curve."""
+    work = 'work/LTT7987'
+    monkeypatch.setattr(rusalt_claude, 'workdir', work)
+    monkeypatch.setattr(rusalt_claude, 'warnings', [])
+    for folder in ('rec', 'trm', 'x1d', 'flx', 'std', 'tel'):
+        os.makedirs(work + '/' + folder)
+    header = fits.Header(dict(EXPOSURES[0], OBJECT='LTT7987', NIGHT='20261109',
+                              AIRMASS=1.2))
+    for name in ('rec/sci13.25rec0036', 'trm/sci13.25trm0036c1'):
+        fits.PrimaryHDU(header=header).writeto('%s/%s.fits' % (work, name))
+    wave = np.arange(4000.0, 5000.0)
+    header.update(CRVAL1=wave[0], CDELT1=1.0, CRPIX1=1.0, CD1_1=1.0)
+    data = np.ones((4, 1, len(wave)))
+    curve = 1e16 + 1e12 * wave
+    np.savetxt(work + '/std/std13.25sens0036c1.dat', np.transpose([wave, curve]))
+    np.savetxt(work + '/tel/telcor.dat', np.ones((3, 2)))
+    fits.PrimaryHDU(data, header).writeto(work + '/x1d/sci13.25x1d0036c1.fits')
+    calibrated, _ = rusalt_claude.saltcal.flux_calibrate(
+        wave, data[0, 0], data[3, 0], wave, curve, rusalt_claude.extfile, 1.2, 600.0)
+    data[0, 0] = calibrated
+    fits.PrimaryHDU(data, header).writeto(work + '/flx/sci13.25flx0036c1.fits')
+    refwave, refflux = rusalt_claude.saltcal.read_standard(
+        rusalt_claude.standard_table('LTT7987'))
+    fits.PrimaryHDU(np.interp(WAVE, refwave, refflux), fits.Header(
+        dict(COMBINED, OBJECT='LTT7987'))).writeto(work + '/final.fits')
+    return night
+
+
+NAME = 'LTT7987-SALT-20261109'
+
+
+def notes(monkeypatch):
+    """What the plot says about the curves."""
+    found, make = [], finalplot.make
+    monkeypatch.setattr(finalplot, 'make', lambda *args: (found.append(args[-2]),
+                                                          make(*args)))
+    return found
+
+
+def test_a_standard_star_is_plotted_with_its_curves(star, monkeypatch):
+    folder = star / 'saved'
+    rusalt_claude.standards.save(rusalt_claude.workdir, folder)
+    before = rusalt_claude.standards.best(folder, {('PG0900', 13.25)}, '20261109')
+    found = notes(monkeypatch)
+    for _ in range(2):
+        rusalt_claude.run('plot', savedfolder=str(folder))
+    saved = folder / '20261109.900'
+    assert sorted(os.listdir(saved)) == [NAME + '.pdf', NAME + '.png', 'std', 'tel']
+    assert not list(star.glob('*.p*'))
+    assert 'not an independent test' in found[0]
+    # It changes nothing for the saved star
+    assert rusalt_claude.standards.best(
+        folder, {('PG0900', 13.25)}, '20261109') == before
+    assert rusalt_claude.standards.save(rusalt_claude.workdir, folder) == []
+
+
+def test_other_curves_are_not_called_its_own(star, monkeypatch):
+    curve = 'work/LTT7987/std/std13.25sens0036c1.dat'
+    np.savetxt(curve, np.loadtxt(curve) * [1, 1.1])
+    rusalt_claude.standards.save(rusalt_claude.workdir, star / 'saved')
+    found = notes(monkeypatch)
+    rusalt_claude.run('plot', savedfolder=str(star / 'saved'))
+    assert not list(star.glob('saved/*/*.p*'))
+    assert os.path.exists('work/LTT7987/%s.png' % NAME)
+    assert found[0].startswith('Not calibrated with')
+
+
+def test_the_newest_version_with_the_same_curves_gets_the_plot(star):
+    folder, work = star / 'saved', rusalt_claude.workdir
+    curve = work + '/tel/telcor.dat'
+    rusalt_claude.standards.save(work, folder)
+    np.savetxt(curve, np.zeros((3, 2)))
+    rusalt_claude.standards.save(work, folder)
+    assert rusalt_claude.standards.saved_as(work, folder) == [
+        str(folder / '20261109.900_2')]
+    np.savetxt(curve, np.ones((3, 2)))
+    assert rusalt_claude.standards.saved_as(work, folder) == [
+        str(folder / '20261109.900')]
+
+
+def test_a_star_that_is_not_saved_is_plotted_in_its_work_folder(star):
+    rusalt_claude.run('plot', savedfolder=str(star / 'none'))
+    assert os.path.exists('work/LTT7987/%s.pdf' % NAME)
+    assert not (star / 'none').exists()
+
+
+def test_standards_that_cannot_be_written(star, monkeypatch):
+    folder = star / 'saved'
+    rusalt_claude.standards.save(rusalt_claude.workdir, folder)
+    make = finalplot.make
+
+    def refuse(places, *args):
+        if str(folder) in places[0]:
+            raise PermissionError('no')
+        make(places, *args)
+    monkeypatch.setattr(finalplot, 'make', refuse)
+    rusalt_claude.run('plot', savedfolder=str(folder))
+    assert os.path.exists('work/LTT7987/%s.png' % NAME)
+    assert len(rusalt_claude.warnings) == 1
+
+
+def test_an_unfinished_standard_star(star, capsys):
+    os.remove('work/LTT7987/final.fits')
+    rusalt_claude.run('plot', savedfolder=str(star / 'saved'))
+    assert 'to plot' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('step', [50.0, 16.0, 2.0])
+def test_comparison_with_the_reference(step):
+    refwave = np.arange(3300.0, 10000.0, step)
+    # A line that is much narrower than the steps of most tables
+    flux = 1.02 * WAVE ** -2.0 * (1 - 0.5 * np.exp(-((WAVE - 6000) / 10) ** 2))
+    wave, reference, ratio = finalplot.compare(WAVE, flux, refwave, refwave ** -2.0)
+    assert wave[0] > WAVE[0] and wave[-1] < WAVE[-1] and len(wave) > 100
+    far = np.abs(wave - 6000) > 80
+    assert ratio[far] == pytest.approx(1.02, abs=2e-3)
+    assert ratio.min() < 0.95
+
+
+def test_reference_elsewhere_is_left_out(tmp_path):
+    table = 'far.dat', np.array([1000.0, 1050.0, 1100.0]), np.ones(3)
+    finalplot.make([str(tmp_path / 'a.png')], 'S', 's', WAVE, FLUX, None, {}, [], table)
+    assert (tmp_path / 'a.png').exists()
+
+
+def test_all_tables_of_standard_stars_can_be_compared():
+    tables = rusalt_claude.glob(os.path.join(rusalt_claude.stdspath, 'm*.dat'))
+    for table in tables:
+        found = finalplot.compare(WAVE, FLUX, *rusalt_claude.saltcal.read_standard(table))
+        assert found.shape[1] > 50 and np.isfinite(found).all(), table

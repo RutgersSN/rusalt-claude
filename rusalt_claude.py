@@ -37,7 +37,8 @@ Stages, in order, with the folder in the work folder that each one writes:
     clean                 clean.fits: residuals and spikes removed (not for standard
                           stars). Copied to <object>-SALT-<night>.fits, _err.fits
                           and .dat, in the folder where the pipeline was started
-    plot                  <object>-SALT-<night>.png and .pdf, in the same folder
+    plot                  <object>-SALT-<night>.png and .pdf, in the same folder. For a
+                          standard star in standards/, with its reference
 
 The other modules are inputs.py (finding the frames), saltwave.py (SALT's
 wavelength solutions), arcwave.py (our own, from arcs), wavecheck.py (comparing
@@ -117,7 +118,7 @@ STAGES = {
     'savestandard': 'save the results for other nights (standard stars only)',
     'telluric': 'divide out the telluric bands',
     'clean': 'remove residuals and spikes; save the finished spectrum',
-    'plot': 'plot the finished spectrum, as PNG and PDF'}
+    'plot': 'plot the finished spectrum, or a standard star and its reference'}
 allstages = list(STAGES)
 
 # Warn if the scaling between spectra is less certain than this (0.05 is 5%)
@@ -483,6 +484,8 @@ def run(dostages='all', stdsfolder=None, savedfolder=None, paths=('.',), objname
             savestandard(savedfolder)
         elif stage == 'clean':
             clean(places)
+        elif stage == 'plot':
+            plot(savedfolder)
         else:
             globals()[stage]()
     for warning in warnings:
@@ -2047,31 +2050,95 @@ def clean_target(places):
             '%.1f-%.1f' % (wave[p[0]] - 0.1, wave[p[-1]] + 0.1) for p in added))
 
 
-def plot():
+def own_curves():
+    """Whether a standard star was calibrated with its own sensitivity curves.
+
+    Otherwise it was calibrated with another star (--stdfolder), or its curves were made
+    again since then. None if the files to tell this are not there.
+    """
+    known = None
+    for f in sorted(glob(os.path.join(escape(workdir), 'flx', 'sci*c?.fits'))):
+        name = os.path.basename(f)
+        original = os.path.join(workdir, 'x1d', name.replace('flx', 'x1d'))
+        if not os.path.exists(original):
+            continue
+        header, spectrum = fits.getheader(original), spectrum_of(original)
+        for curve in glob(os.path.join(escape(workdir), 'std', '*' + name[-7:-5] + '.dat')):
+            if abs(float(os.path.basename(curve)[3:8]) -
+                   float(name[3:8])) >= standards.ANGLE:
+                continue
+            known = False
+            flux, _ = saltcal.flux_calibrate(
+                *spectrum, *np.loadtxt(curve, unpack=True), extfile,
+                airmass=header['AIRMASS'], exptime=header['EXPTIME'])
+            if np.allclose(flux, spectrum_of(f)[1], rtol=1e-3, atol=0):
+                return True
+    return known
+
+
+def plot(savedfolder):
     """Plot the finished spectrum with its uncertainty and a summary of the observation.
 
-    It is saved as PNG and PDF next to the finished spectrum.  This stage only needs
-    clean.fits and the headers of the spectra in trm/, and neither IRAF nor a display.
+    It is saved as PNG and PDF next to the finished spectrum.  A standard star has none,
+    so final.fits is plotted and compared with the star's reference, and the plot goes
+    to the folder in savedfolder with its curves.  This stage only needs the combined
+    spectrum and small files in the work folder, and neither IRAF nor a display.
     """
     filename = os.path.join(workdir, 'clean.fits')
+    final = os.path.join(workdir, 'final.fits')
+    standard = os.path.exists(final) and isstdstar(final)
+    if standard:
+        filename = final
     if not os.path.exists(filename):
-        final = os.path.join(workdir, 'final.fits')
-        if os.path.exists(final) and isstdstar(final):
-            print('Standard stars have no finished spectrum to plot')
-        else:
-            runlog.say('WARNING: No %s to plot. The clean stage makes it.' % filename)
+        runlog.say('WARNING: No %s to plot. The clean stage makes it (for a standard '
+                   'star, the telluric stage makes final.fits).' % filename)
         return
     header = fits.getheader(filename)
-    flux = fits.getdata(filename).astype(float)
     # The exposures that were combined: each one has a c1 file
     exposures = [fits.getheader(f) for f in sorted(
         glob(os.path.join(escape(workdir), 'trm', 'sci*c1.fits')))]
     name = finished_name(header, workdir)
-    products = [name + '.png', name + '.pdf']
-    finalplot.make(products, header['OBJECT'].strip(), name + '.fits',
-                   fitshdr_to_wave(header), flux, read_uncertainty(filename), header,
-                   exposures)
-    print('Saved in this folder:\n  ' + '\n  '.join(products))
+    folders, label, reference, note = ['.'], name + '.fits', None, ''
+    if standard:
+        table = standard_table(header['OBJECT'])
+        reference = (os.path.basename(table), *saltcal.read_standard(table))
+        own = own_curves()
+        if own is not None:
+            note = ("Calibrated with this star's own curves: this shows how well they fit, "
+                    'and is not an independent test' if own else
+                    "Not calibrated with this star's present curves. With those of "
+                    'another star, this tests the calibration')
+        folders = standards.saved_as(workdir, savedfolder)
+        label = ', '.join(os.path.join(os.path.basename(savedfolder),
+                                       os.path.basename(f)) for f in folders)
+        if own is False:
+            runlog.say('This star was not calibrated with its present curves, so the plot '
+                       'goes to its work folder, and not to the standards.')
+            folders, label = [workdir], filename
+        elif not folders:
+            runlog.say('The present curves of this star are not in %s, so the plot goes to '
+                       'its work folder. The savestandard stage saves them.' %
+                       savedfolder)
+            folders, label = [workdir], filename
+
+    def make(places):
+        """Save the plot in these folders."""
+        products = [os.path.normpath(os.path.join(folder, name + end))
+                    for folder in places for end in ('.png', '.pdf')]
+        finalplot.make(products, header['OBJECT'].strip(), label,
+                       fitshdr_to_wave(header), fits.getdata(filename).astype(float),
+                       read_uncertainty(filename), header, exposures, reference, note,
+                       TELLURIC_BANDS)
+        print('Saved the plot:\n  ' + '\n  '.join(products))
+    try:
+        make(folders)
+    except OSError as error:
+        if not standard or folders == [workdir]:
+            raise
+        # The standards can be shared, and belong to somebody else
+        warn('The plot could not be saved in %s, so it is in the work folder: %s' % (
+            savedfolder, error))
+        make([workdir])
 
 
 def make_parser():

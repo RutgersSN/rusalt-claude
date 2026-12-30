@@ -76,11 +76,16 @@ def smooth_curve(x, y, nugget, xnew, theta0=1e-2, theta_range=(1e-4, 0.1)):
     return ym + ys * (beta + np.exp(-theta * d2 ** 2) @ gamma)
 
 
+def read_standard(stdfile):
+    """The wavelengths and fluxes (erg/s/cm2/A) in the table of a standard star."""
+    wave, mag = np.loadtxt(stdfile, usecols=(0, 1), unpack=True)
+    return wave, STDZP * 10 ** (-0.4 * mag) * C_ANGSTROM / wave ** 2
+
+
 def sensitivity(wave, flux, err, stdfile, extfile, airmass, exptime, thresh=10):
     """Sensitivity curve (counts/s/A per erg/s/cm2/A) from a standard star."""
-    stdwave, stdmag = np.loadtxt(stdfile, usecols=(0, 1), unpack=True)
+    stdwave, stdflux = read_standard(stdfile)
     extwave, extmag = np.loadtxt(extfile, usecols=(0, 1), unpack=True)
-    stdflux = STDZP * 10 ** (-0.4 * stdmag) * C_ANGSTROM / stdwave ** 2
 
     # smooth the observed star to the sampling of the standard's table
     flux = boxcar_smooth(wave, flux, np.diff(stdwave).mean())

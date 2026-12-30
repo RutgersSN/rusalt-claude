@@ -286,10 +286,10 @@ they are. They run in this order. "Repeat it" says which `--stages` to give.
 | `trim` | Cuts the pixels at the edges off each chip | `trm/` | | |
 | `speccombine` | [Matches the spectra](#matching-the-spectra-before-they-are-combined) where they overlap, combines them, works out the [uncertainty](#uncertainty) and corrects for the barycentric velocity | `sci_com.fits`, `sci_com_err.fits`, `flx/scales.dat` | | `speccombine+`, after removing the files of a bad exposure (all three chips) from `trm/` |
 | `mktelluric` | Standard stars only: makes the telluric correction, by drawing a smooth continuum across the bands | `tel/` | | |
-| `savestandard` | Standard stars only: saves `std/` and `tel/` [for other nights](#standard-stars-from-other-nights) | the `standards` folder | | `savestandard`, after editing `tel/telcor.dat` |
+| `savestandard` | Standard stars only: saves `std/` and `tel/` [for other nights](#standard-stars-from-other-nights) | the `standards` folder | | `savestandard+`, after editing `tel/telcor.dat` |
 | `telluric` | Shifts the standard star's telluric correction to match the target, and divides by it | `final.fits`, `final_err.fits` | | `telluric+`, after editing the telluric correction |
 | `clean` | [Removes residuals and spikes](#cleaning-the-final-spectrum), and saves the finished spectrum. Not for standard stars | `clean.fits`, `clean_err.fits`, `clean.png`, and the [finished files](#finished-files) | Which changes to make | `clean`, to choose other changes |
-| `plot` | [Plots the finished spectrum](#the-plot-of-the-finished-spectrum), with its uncertainty and a summary of the observation. It always runs after `clean`, also if you do not name it. Not for standard stars | The `.png` and `.pdf` of the [finished files](#finished-files) | | `plot`, also for a spectrum that was finished with an earlier version, or after `cleanup2d.py` |
+| `plot` | [Plots the finished spectrum](#the-plot-of-the-finished-spectrum), with its uncertainty and a summary of the observation. It always runs after `clean`, also if you do not name it. A standard star is [compared with its reference](#the-plot-of-a-standard-star) | The `.png` and `.pdf` of the [finished files](#finished-files). For a standard star, they are in its folder in `standards` | | `plot`, also for a spectrum that was finished with an earlier version, or after `cleanup2d.py` |
 
 - **Without a standard star**, a target gets no further than `x1d/`: extracted spectra, in
   counts. The later stages say what is missing. When you have one, continue with
@@ -343,7 +343,7 @@ These are in the folder where you started. The name has the object and the night
 Wavelengths are in Angstroms, in air, and corrected for the barycentric velocity. In the FITS
 files the wavelength of pixel `i`, counted from 1, is `CRVAL1 + (i - 1) * CDELT1`.
 
-Standard stars have no finished spectrum. Their curves are saved
+Standard stars have no finished spectrum. Their curves and [plot](#the-plot-of-a-standard-star) are saved
 [for other nights](#standard-stars-from-other-nights).
 
 ### The plot of the finished spectrum
@@ -372,6 +372,27 @@ spectrum that combines several exposures:
 To make the plot again, or for a night that you reduced with an earlier version, run
 `rusalt_claude.py --stages plot` in the folder of the night. This takes a few seconds, does
 not start IRAF, and changes nothing else.
+
+#### The plot of a standard star
+
+For a standard star, `final.fits` is plotted with its reference in orange, from the table in
+`data/standards/spectroscopic`. Below it is the ratio of the two. The plot is with the star's
+curves, such as `standards/20261109.900/LTT7987-SALT-20261109.png`.
+
+- **It is not an independent test of the flux calibration.** The star was calibrated with its
+  own curves, which were made to match this reference. So the ratio shows how well the
+  smooth curves fit, and whether the exposures were combined well. It says nothing about light
+  lost at the slit, clouds or the sky at another time. For a real test, calibrate the star
+  with another one, in a copy of the folder of the night:
+  `--stages fluxcal,trim,speccombine,telluric,plot --stdfolder ...`. The plot says so, and is
+  then in the star's work folder.
+- **Each point is an average** over the same wavelengths: the steps of the table, or 25 A if
+  those are finer. So narrow lines do not have to match the points in the upper panel.
+- **Open points are in the telluric bands** that were corrected in the spectrum. Many
+  references, such as that of LTT7987, still have this absorption, so the ratio is above 1
+  there. They do not count in the median and the scatter. An arrow is a point off the scale.
+- **If the present curves are not in `standards`**, or nothing can be saved there, the plot
+  is in the star's work folder.
 
 ### Header keywords
 
@@ -464,6 +485,7 @@ the night and the grating (`.900` is PG0900):
 ```
 standards/20261109.900/std/          sensitivity curves, one per angle and chip
 standards/20261109.900/tel/          telluric correction
+standards/20261109.900/*.png, *.pdf  plot of the star with its reference
 ```
 
 - **Which `standards` folder:** the closest one up to three levels above the folder
@@ -479,7 +501,7 @@ standards/20261109.900/tel/          telluric correction
   you do not want.
 - **Editing by hand:** change `telcor.dat` in the `standards` folder, or change it in
   `tel` in the star's work folder and run
-  `rusalt_claude.py --object LTT7987 --stages savestandard`.
+  `rusalt_claude.py --object LTT7987 --stages savestandard+`.
 
 To reduce a standard star from a night without science data at the same setting,
 say where the wavelengths are, with SALT's archive of a science observation from any
@@ -911,7 +933,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   suggestion, which moves the wavelengths of these data by up to 1.3 A. Before, it always kept
   them; `--skylines keep` still does.
 - **A [plot of the finished spectrum](#the-plot-of-the-finished-spectrum)**, as PNG and PDF, with
-  its uncertainty and a summary of the observation. The new last stage `plot` makes it. For
+  its uncertainty and a summary of the observation. A standard star is
+  [compared with its reference](#the-plot-of-a-standard-star). The new last stage `plot` makes it. For
   nights that are already reduced, use `--stages plot`.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
