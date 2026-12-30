@@ -19,12 +19,16 @@ file](README.md#output-files).
 
 ## Before you start
 
-[Install the pipeline](README.md#install), and make one folder for all your SALT data. Put the
-archives in it, and make a folder in it for each night, named by its date:
+[Install the pipeline](README.md#install), and make one folder for all your SALT data.
+
+SALT delivers the data of each night as one `.tar.bz2` file, such as
+`2026-1-MLT-004.20261109.tar.bz2`: the number of your proposal and the date. This tutorial calls it
+the archive. Download it and put it in your folder. You do not need to unpack it, because the
+pipeline does that. Then make a folder for each night, named by its date:
 
 ```
 salt/
-    2026-1-MLT-004.20261103.tar.bz2      from SALT
+    2026-1-MLT-004.20261103.tar.bz2      delivered by SALT
     2026-1-MLT-004.20261109.tar.bz2
     20261103/                            you make these, one for each night
     20261109/
