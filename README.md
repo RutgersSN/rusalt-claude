@@ -563,10 +563,14 @@ and asks for yours:
 - `shift`: remove the average offset.
 - `linear` or `quadratic`: remove an offset that changes with wavelength.
 
-It suggests `keep` when the offsets are below a tenth of a line width (about
-0.6 A for a 1.5" slit with PG0900). Press Return to accept the suggestion. The
-choice can also be given with `--skylines`; with `--noninteractive` the default is
-`keep`.
+**With 6 or more good pieces it suggests `linear`**, also when the offsets are small.
+With fewer, a line is less certain. Then it suggests `keep` when the offsets are
+below a tenth of a line width (about 0.6 A for a 1.5" slit with PG0900), and
+otherwise `shift`, or `linear` if that is clearly better. It never suggests
+`quadratic`, but you can choose it if the plot shows a clear bend.
+
+Press Return to accept the suggestion. The choice can also be given with
+`--skylines`; with `--noninteractive` the default is `keep`, whatever is suggested.
 
 - **Strong outliers are ignored.** A piece is one if it is more than 5 times the
   scatter, and more than a tenth of a line width, away from a smooth curve through
@@ -864,6 +868,10 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
 - **The mouse pointer is no longer pulled out of the plot window** of `apall`. This happened
   after a zoom that left the aperture outside the plot, and again each time the window came
   to the front, so that clicks missed it.
+- **`linear` is suggested for the sky lines** whenever [6 or more pieces](#checking-the-wavelengths-with-sky-lines)
+  could be measured. Before, it was `keep` if the offsets were below about 0.6 A, and sometimes
+  `quadratic`. If you accept it, the wavelengths of such frames change, by up to
+  0.8 A in our test data. With `--noninteractive` nothing changes: they are still kept.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 
