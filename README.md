@@ -250,8 +250,11 @@ If the target is too faint to follow along the spectrum, for example on top of a
 use the trace of the alignment star. In the first plot of `apall`:
 
 1. Delete the aperture with `d`, point at the peak of the star, and mark it with `m`.
-2. Point at the lower edge of the target and press `l`, then at its upper edge and press `u`. The
-   aperture is now on the target, but its center is still the star.
+2. Set the edge that is farther from the star first. If the target is at higher rows than the star,
+   point at its upper edge and press `u`, then at its lower edge and press `l`. If it is at lower
+   rows, press `l` first and then `u`. In the other order, the aperture reaches from the target to
+   the star, because IRAF sorts the two limits after each key. The aperture is now on the target,
+   but its center is still the star. You can zoom in on the target before this, with `w` and `e`.
 3. **Move the sky regions too.** They are the lines at the bottom, and are still beside the star.
    Press `b`, and type `:sample` with the new regions, in rows from the star. If the target is 273
    rows below it, `:sample -473:-323,-223:-73` gives the usual regions around the target. Press
