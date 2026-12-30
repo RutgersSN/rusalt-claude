@@ -2108,8 +2108,8 @@ def make_parser():
     group.add_argument(
         '--noninteractive', action='store_true',
         help='Ask nothing: reduce all objects, extract the object nearest the usual '
-        'row of the target, use our own wavelengths if they are reliable, do '
-        'not correct them with sky lines, use the original of a frame if SALT\'s '
+        'row of the target, use our own wavelengths if they are reliable, make '
+        'the suggested correction with sky lines, use the original of a frame if SALT\'s '
         'cosmic ray cleaning has cut into the target, and make all changes of the '
         'clean stage. --wavelengths, --skylines and --cosmics change that.')
     group.add_argument(
