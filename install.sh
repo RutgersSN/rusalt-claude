@@ -26,6 +26,10 @@ if [ -z "$conda" ]; then
     echo "conda was not found. Install Miniforge first: https://conda-forge.org/download"
     exit 1
 fi
+# Everything comes from conda-forge. Miniconda and Anaconda also look in their own channel,
+# called defaults, and first ask to accept its terms. It is not needed, so for the commands
+# here, defaults is conda-forge too. This changes no settings.
+export CONDA_DEFAULT_CHANNELS=https://conda.anaconda.org/conda-forge
 platform=$("$conda" info | sed -n 's/^ *platform : *//p')
 export PREBUILT=$here/install/prebuilt/$platform
 if [ -f "$PREBUILT/programs.tar.xz" ]; then

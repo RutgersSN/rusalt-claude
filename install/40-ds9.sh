@@ -13,7 +13,7 @@ if [ -x "$CONDA_PREFIX/bin/ds9" ]; then
     exit 0
 fi
 if [ "$(uname)" != Darwin ]; then
-    "${CONDA_EXE:-conda}" install -y -p "$CONDA_PREFIX" -c conda-forge ds9
+    "${CONDA_EXE:-conda}" install -y -p "$CONDA_PREFIX" -c conda-forge --override-channels ds9
     exit
 fi
 

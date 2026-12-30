@@ -857,6 +857,8 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   if you [traced that star](#a-faint-target-trace-the-alignment-star).
 - **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
   finished reductions. `install.sh` adds the command to the environment.
+- **`install.sh` only uses conda-forge.** With a new Miniconda or Anaconda, it no longer asks to
+  accept the terms of Anaconda's own channel, or stops there.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for
   [during the night](TUTORIAL.md#4-a-quicklook-during-the-night), and how to free disk space.
 

@@ -4,6 +4,7 @@
 name: rusalt_claude
 channels:
   - conda-forge
+  - nodefaults     # not also Anaconda's own channel
 dependencies:
   - python=3.12
   - numpy
