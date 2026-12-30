@@ -506,6 +506,7 @@ basis of `rusalt_claude`.
   columns have 4 digits after the decimal point.
 - **You can add spikes, dips and ranges** to the `clean` stage, by dragging or clicking in the
   plot, by typing wavelengths, or with `--clean-also`.
+  In the plot you can also zoom, and leave out changes or put them back with a click.
 
 ### Version 1.0 (2026 December 29)
 
