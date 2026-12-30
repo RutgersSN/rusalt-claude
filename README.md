@@ -943,12 +943,6 @@ Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
 
-### After version 1.3
-
-- **Narrow dips from cosmic rays on the target are repaired** in the 2D frames, by the `fixpix`
-  stage. [They came from SALT's cleaning](#cosmic-rays-on-the-trace), and were too wide for the
-  `clean` stage. To repair an earlier reduction, repeat it from `fixpix+`.
-
 ### Version 1.3 (2026 December 30)
 
 By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
@@ -960,6 +954,9 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
 - **A saved aperture is kept exactly as you left it** when you repeat `extract`. Before, `apall`
   centered and resized it again, which could move it from the target to the alignment star
   if you [traced that star](#a-faint-target-trace-the-alignment-star).
+- **Narrow dips from cosmic rays on the target are repaired** in the 2D frames, by the `fixpix`
+  stage. [They came from SALT's cleaning](#cosmic-rays-on-the-trace), and were too wide for the
+  `clean` stage. To repair an earlier reduction, repeat it from `fixpix+`.
 - **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
   finished reductions. `install.sh` adds the command to the environment.
 - **`install.sh` only uses conda-forge.** With a new Miniconda or Anaconda, it no longer asks to
