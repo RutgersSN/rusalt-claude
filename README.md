@@ -16,10 +16,10 @@ There are two versions, with the same pipeline. Choose one:
 | Works on | Linux, and Macs with Intel or Apple Silicon | Macs with Apple Silicon only (M1 or later) |
 | IRAF, xgterm, RVSAO, SNID | built on your computer | already built |
 | C compiler | needed | not needed |
-| Download | [rusalt_claude-1.1-source.zip][source] | [rusalt_claude-1.1-binary-apple-silicon.zip][binary] |
+| Download | [rusalt_claude-1.2-source.zip][source] | [rusalt_claude-1.2-binary-apple-silicon.zip][binary] |
 
-[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.1/rusalt_claude-1.1-source.zip
-[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.1/rusalt_claude-1.1-binary-apple-silicon.zip
+[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.2/rusalt_claude-1.2-source.zip
+[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.2/rusalt_claude-1.2-binary-apple-silicon.zip
 
 `git clone https://github.com/RutgersSN/rusalt-claude` gives the source version too.
 
@@ -793,7 +793,7 @@ Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
 
-### After version 1.1 (not released yet)
+### Version 1.2 (2026 December 30)
 
 By Saurabh W. Jha and Claude Opus 5.6. The main changes from version 1.1:
 
@@ -822,6 +822,7 @@ By Saurabh W. Jha and Claude Opus 5.6. The main changes from version 1.1:
 - **The false drop in flux at the blue end is fixed.** Versions 1.0 and 1.1, and
   `rusaltF.py`, made the flux at 3500-3540 A up to 21% too low. Standard stars that were
   saved by them can still be used: with them, the flux there is right to about 4%.
+- **Long messages** are wrapped at 72 columns, in the terminal and in the log.
 - **A [tutorial](TUTORIAL.md)** with four example nights.
 
 ### Version 1.1 (2026 December 29)
