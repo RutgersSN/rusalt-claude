@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Tests of the questions in PyRAF's window."""
 import os
 import sys

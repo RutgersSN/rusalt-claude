@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Where the results go, and finding them again. Needs no IRAF."""
 import os
 import sys

@@ -6,7 +6,7 @@ instead of single lines means that blends do not matter.
 
 An offset is the measured wavelength minus the true one.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import collections

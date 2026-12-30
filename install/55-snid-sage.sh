@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Set up SNID-SAGE (Stoppa; https://github.com/FiorenSt/SNID-SAGE) in the active
 # conda environment. The program itself comes from environment.yml (snid-sage).
 # This downloads its templates (about 460 MB) into the environment, instead of

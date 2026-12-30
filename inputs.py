@@ -3,7 +3,7 @@
 A frame has a name such as mbxgpP202611090058 and up to two files: the original
 (mbxgpP202611090058.fits) and SALT's calibrated one, which ends in _wr.fits.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import os

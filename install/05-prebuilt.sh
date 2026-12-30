@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Put the pre-built IRAF, xgterm, RVSAO and SNID in the active conda environment, if
 # install.sh has found them for this computer. The scripts after this one then do not
 # build them.

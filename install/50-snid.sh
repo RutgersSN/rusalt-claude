@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Install SNID 5.0 (Blondin & Tonry 2007) into the active conda environment,
 # with the extended template set (768 templates).
 #

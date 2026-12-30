@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Checks of how the input is found. They need no IRAF."""
 import io
 import os

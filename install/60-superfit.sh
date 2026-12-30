@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Install Superfit (NGSF with its web page, https://github.com/dahowell/WebSuperfit)
 # and its template bank into the active conda environment.
 #

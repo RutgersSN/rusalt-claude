@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """The slit response from sky lines. Needs no IRAF."""
 import os
 import sys

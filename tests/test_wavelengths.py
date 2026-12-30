@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Checks that need no IRAF.  Run with:  python -m pytest tests
 
 Set RUSALT_SAMPLE to a folder of SALT product files to also check that our

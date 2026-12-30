@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Build xgterm, IRAF's graphics terminal, in the active conda environment.
 #
 # To show its window, a Mac also needs XQuartz. The pipeline itself needs neither.

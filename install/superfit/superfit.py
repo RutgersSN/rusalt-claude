@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Classify a supernova spectrum with Superfit (NGSF).
 
   superfit spectrum.dat -z 0.0057          at a known redshift

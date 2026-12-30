@@ -18,7 +18,7 @@ On a Mac, PyRAF asks for it only once, and does not notice if another program co
 the front at the same moment.  fix() asks again, and a click in the plot does as well.
 PyRAF's own files are not changed.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import os

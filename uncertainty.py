@@ -11,7 +11,7 @@ It has two parts for each wavelength:
 Where there is only one spectrum, nothing can be compared.  The noise is then enlarged
 as much as at the closest wavelength where that was possible.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import numpy as np

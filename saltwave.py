@@ -21,7 +21,7 @@ A solution has two parts (x and y are pixels counted from 0):
 Each row is then linearly interpolated onto NAXIS1 equal steps between
 ``w_min`` and ``w_max``.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import json

@@ -5,7 +5,7 @@ The formulas are those of the PySALT copy supplied with the pipeline
 (Copyright (c) 2009, South African Astronomical Observatory; see
 LICENSE.pysalt).  They work on arrays instead of ascii files.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import numpy as np

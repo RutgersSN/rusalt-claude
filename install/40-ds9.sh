@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Install ds9 in the active conda environment.
 #
 # conda-forge has it for Linux. On a Mac it comes from the ds9 web site: the X11

@@ -8,7 +8,7 @@ The curves of each night and grating are in a folder with the date and the grati
 A folder is never changed once it is there.  If the same night is reduced again
 with another result, that is saved as 20261109.900_2, which is then preferred.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import os

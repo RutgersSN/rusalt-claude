@@ -14,7 +14,7 @@ data that are there right after an observation.
 4. The same lines are followed along the slit, which gives its curvature. It is not
    the same at all wavelengths, so it has more parts, zx_coef (see saltwave.py).
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import os

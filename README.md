@@ -1,6 +1,6 @@
 # rusalt_claude
 
-Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 
 Reduces long-slit SALT/RSS spectra, starting from the wavelength-calibrated
 frames SALT now delivers (`mbxgpP*_wr.fits`). It replaces `rusaltF.py`, and no
@@ -729,6 +729,8 @@ basis of `rusalt_claude`.
 
 ### After version 1.1 (not released yet)
 
+By Saurabh W. Jha and Claude Opus 5.6. The main changes from version 1.1:
+
 - **Work folders have the name of the object**, such as `work/SN2026ahvu`. The date is only
   added for a second night in the same place. Folders of versions 1.0 and 1.1 can still be
   used.
@@ -747,6 +749,8 @@ basis of `rusalt_claude`.
 
 ### Version 1.1 (2026 December 29)
 
+By Saurabh W. Jha and Claude Opus 5.6. The main changes from version 1.0:
+
 - **All finished files are in the folder where you start**, without a folder for each
   object. The intermediate files are in `work/<object>-<night>`. Results of version 1.0
   can still be used: start in the folder that has `work/`.
@@ -759,7 +763,7 @@ basis of `rusalt_claude`.
 
 ### Version 1.0 (2026 December 29)
 
-The first public version, by Saurabh W. Jha and Claude. The main changes from `rusaltF.py`:
+The first public version, by Saurabh W. Jha and Claude Opus 5.6. The main changes from `rusaltF.py`:
 
 - **Python 3**, on Macs with Apple Silicon and on Linux. PySALT is no longer needed, and
   one command installs everything else, including IRAF.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Build RVSAO (xcsao, emsao and others) for the IRAF of the active environment.
 # In PyRAF or the cl, load it with: rvsao
 set -e

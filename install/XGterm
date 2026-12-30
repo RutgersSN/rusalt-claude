@@ -1,3 +1,4 @@
+! Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 ! The look of the xgterm windows of this environment. 20-xgterm.sh copies this file to
 ! share/X11/app-defaults in the environment. Settings in your ~/.Xdefaults, or on the
 ! command line of xgterm, come before these.

@@ -10,7 +10,7 @@
 # install/prebuilt for this computer are used from there. Otherwise they are built
 # from source, which needs a C compiler.
 #
-# Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+# Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 target=(-n rusalt_claude)

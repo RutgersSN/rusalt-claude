@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """The README and --help describe every stage and option. Needs no IRAF."""
 import os
 import re

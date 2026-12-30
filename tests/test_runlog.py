@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """The log file has what was shown and typed, and the runs one after the other."""
 import os
 import subprocess

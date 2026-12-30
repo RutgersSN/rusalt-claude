@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Checks of our own wavelength solutions from arcs. They need no IRAF.
 
 The arcs are made up here, on a frame of the size that SALT delivers.

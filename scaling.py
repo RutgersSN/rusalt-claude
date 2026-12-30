@@ -8,7 +8,7 @@ For a faint target the overlaps say little about the factors.  Each one is there
 also held near 1, by about as much as exposures (EXPOSURE) and chips (CHIP) normally
 differ.  That does not matter for a bright target, whose overlaps decide.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import numpy as np

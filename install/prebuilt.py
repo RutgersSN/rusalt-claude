@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """Pack or unpack the programs that install.sh otherwise builds with a compiler.
 
     python prebuilt.py pack FOLDER      from the active environment into FOLDER

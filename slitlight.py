@@ -7,7 +7,7 @@ starlight in it, because the light on both sides of the line is subtracted.
 The response is 1 in the middle of the slit, where standard stars and most targets
 are, so their flux does not change.  It is the same at all wavelengths.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import numpy as np

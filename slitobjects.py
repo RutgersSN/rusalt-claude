@@ -7,7 +7,7 @@ messages only say where the objects are, and which one was extracted.
 Rows are without binning in the constants, and in the binning of the frame, counted
 from 1 as in apall and ds9, everywhere else.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import numpy as np

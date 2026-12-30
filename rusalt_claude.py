@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """rusalt_claude: reduce long-slit spectra from the RSS spectrograph on SALT.
 
-Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 
 Starts from the wavelength calibrated frames that SALT delivers
 (mbxgpP*_wr.fits), or from the original ones (mbxgpP*.fits) and SALT's wavelength

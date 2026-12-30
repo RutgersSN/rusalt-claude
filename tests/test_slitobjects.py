@@ -1,3 +1,4 @@
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """The warnings about other objects on the slit. Needs no IRAF."""
 import os
 import sys

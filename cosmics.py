@@ -7,7 +7,7 @@ pixels, so the difference is exactly the flux that was removed.
 Real cosmic rays hit the target as often as the same area of sky.  Cleaning
 that mistakes a bright, narrow target for cosmic rays removes much more there.
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import numpy as np

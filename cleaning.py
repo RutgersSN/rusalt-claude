@@ -16,7 +16,7 @@ so the changed ranges are listed and plotted.
 The user can leave out changes, and add others at wavelengths that are typed or
 clicked in the plot (Edits and edit_plot).
 
-Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude (Anthropic)
+Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 """
 
 import re

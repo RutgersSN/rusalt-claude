@@ -1,4 +1,5 @@
 #!/bin/bash
+# Part of rusalt_claude.  Authors: Saurabh W. Jha (Rutgers) and Claude Opus 5.6 (Anthropic)
 # Build IRAF in the active conda environment (5 to 10 minutes).
 #
 # Another IRAF on this computer is not touched. While the environment is active,
