@@ -103,6 +103,14 @@ def ut_date(header, exposures):
     return date if re.fullmatch(r'\d{4}-\d\d-\d\d', date) else ''
 
 
+def full_title(title, header, exposures):
+    """The object, telescope/instrument and UT date, for the title."""
+    date = ut_date(header, exposures)
+    return '   '.join([title, '%s/%s' % (text(header, 'OBSERVAT') or 'SALT',
+                                         text(header, 'INSTRUME') or 'RSS')] +
+                      (['UT ' + date] if date else []))
+
+
 def coordinates(header):
     """The coordinates of the target, in sexagesimal and in degrees."""
     ra, dec = text(header, 'RA'), text(header, 'DEC')
@@ -213,10 +221,11 @@ def make(filenames, title, name, wave, flux, error, header, exposures):
                      'font.family': 'DejaVu Sans'}):
         figure = Figure(figsize=(11, 7.5))
         # An object can have a $, which is not mathematics
-        date = ut_date(header, exposures)
-        figure.text(0.075, 0.955, title + ('   %s UT' % date if date else ''),
-                    fontsize=17, weight='bold', color=INK, va='center',
-                    parse_math=False)
+        title = full_title(title, header, exposures)
+        # Smaller if a long name would run into that of the file, at the right
+        room = (0.87 - 0.0072 * len(name)) / (0.0138 * len(title))
+        figure.text(0.075, 0.955, title, fontsize=17 * min(1, room), weight='bold',
+                    color=INK, va='center', parse_math=False)
         figure.text(0.975, 0.955, name, fontsize=10, color=GREY, va='center',
                     ha='right', parse_math=False)
         bottom = 0.910

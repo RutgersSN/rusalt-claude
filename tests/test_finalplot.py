@@ -130,6 +130,8 @@ def test_date_in_the_title():
     assert finalplot.ut_date(after, EXPOSURES) == '2026-11-09'
     assert finalplot.ut_date(after, []) == '2026-11-10'
     assert finalplot.ut_date({}, []) == ''
+    assert finalplot.full_title('SN', after, EXPOSURES) == 'SN   SALT/RSS   UT 2026-11-09'
+    assert finalplot.full_title('SN', {}, []) == 'SN   SALT/RSS'
     assert finalplot.ut_date({'DATE-OBS': 'unknown'}, [{}]) == ''
 
 
