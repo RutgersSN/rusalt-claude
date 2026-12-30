@@ -163,7 +163,7 @@ def quality_rows(quality, wave, wide):
     power = wave / width
     # The smallest and the largest, with the wavelengths where they are. Round numbers:
     # the width is not known better than a few percent
-    power = ' \N{EN DASH} '.join('%.0f (%.0f \N{ANGSTROM SIGN})' % (
+    power = ' \N{EM DASH} '.join('%.0f (%.0f \N{ANGSTROM SIGN})' % (
         float('%.2g' % power[i]), ROUND * round(wave[i] / ROUND))
         for i in (np.argmin(power), np.argmax(power)))
     signal = ''
