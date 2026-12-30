@@ -199,8 +199,9 @@ prints a warning:
 
 To choose the target yourself, repeat `extract+` without `--noninteractive`. Answer `yes` when
 `apall` asks to edit the apertures. In the plot, point at the wrong aperture and press `d` to
-delete it, then point at the target and press `m` to mark it, and `q` to go on. The limits are at
-the top of `slitobjects.py`.
+delete it, then point at the peak of the target and press `m` to mark it, and `q` to go on. If `m`
+marks nothing, the cursor was too far from the peak: there is no message, so move closer (within a
+few rows) and press it again. The limits are at the top of `slitobjects.py`.
 
 ## Stages
 
