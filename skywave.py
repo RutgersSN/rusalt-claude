@@ -39,6 +39,7 @@ WIDTH = 'SKYFWHM'
 # Number of polynomial terms and the pieces needed to fit each correction
 TERMS = {'shift': 1, 'linear': 2, 'quadratic': 3}
 PIECES = {'shift': 1, 'linear': 4, 'quadratic': 6}
+ENOUGH = 6               # with this many pieces, linear is always suggested
 
 
 def load_template():
@@ -222,12 +223,15 @@ def rms_after(points, correction=None):
 
 
 def suggest(points):
-    """Keep SALT's scale if it is within 0.1 of a line width.
+    """Suggest a linear correction, if there are enough pieces for a good one.
 
-    Otherwise suggest the simplest correction that gets within 0.05.  One piece
-    in ten may be further off, so that a single bad one does not decide.  A more
-    complex one must also lower the scatter by a fifth.
+    With fewer, keep the scale if it is within 0.1 of a line width.  Otherwise
+    suggest the simplest correction that gets within 0.05.  One piece in ten may
+    be further off, so that a single bad one does not decide.  A more complex one
+    must also lower the scatter by a fifth.
     """
+    if len(points) >= ENOUGH:
+        return 'linear'
     if len(points) == 0:
         return 'keep'
     width = np.median(points[:, 3])

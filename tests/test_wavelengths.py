@@ -90,20 +90,30 @@ def measured(wave, frame):
 
 
 @pytest.mark.parametrize('kind, offset', [
-    ('keep', lambda w: 0.0 * w), ('shift', lambda w: 0.0 * w - 1.5),
+    ('linear', lambda w: 0.0 * w), ('shift', lambda w: 0.0 * w - 1.5),
     ('linear', lambda w: 1.5 * (w - 7000) / 1000)])
 def test_sky_offsets_are_measured_and_removed(kind, offset):
     wave, frame = sky_frame(offset)
     points = measured(wave, frame)
     assert len(points) > 10
     assert abs(points[:, 1] - offset(points[:, 0])).max() < 0.1
+    assert skywave.suggest(points) == 'linear'
+    correction = skywave.fit(points, kind)
+    skywave.write_keywords(frame['SCI'].header, correction)
+    again = skywave.read_keywords(frame['SCI'].header)
+    skywave.correct_frame(frame, again)
+    assert abs(measured(wave, frame)[:, 1]).max() < 0.1
+
+
+@pytest.mark.parametrize('number, offset, kind', [
+    (6, lambda x: 0 * x, 'linear'), (6, lambda x: 0 * x + 1, 'linear'),
+    (9, lambda x: 3 * x ** 2, 'linear'), (5, lambda x: 0 * x + 0.3, 'keep'),
+    (5, lambda x: 0 * x + 1, 'shift'), (5, lambda x: 2 * x, 'linear'),
+    (3, lambda x: 2 * x, 'shift'), (1, lambda x: 0 * x, 'keep')])
+def test_linear_is_suggested_with_enough_pieces(number, offset, kind):
+    x = np.arange(number) / 5
+    points = np.column_stack([6000 + 500 * x, offset(x), 0 * x + 0.05, 0 * x + 6])
     assert skywave.suggest(points) == kind
-    if kind != 'keep':
-        correction = skywave.fit(points, kind)
-        skywave.write_keywords(frame['SCI'].header, correction)
-        again = skywave.read_keywords(frame['SCI'].header)
-        skywave.correct_frame(frame, again)
-        assert abs(measured(wave, frame)[:, 1]).max() < 0.1
 
 
 def test_correction_is_held_constant_beyond_the_sky_lines():
