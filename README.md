@@ -234,7 +234,7 @@ others are on the slit:
 - **After the extraction** there is a warning if the extracted object is more than 25 rows
   (13 arcseconds) from the usual row. It is repeated at the end of the run.
 - **An aperture from an earlier time is kept.** When you repeat `extract`, `apall` starts from
-  that one. To let the pipeline choose again, delete the file of that frame in `database/`,
+  that one, without centering or resizing it. To let the pipeline choose again, delete the file of that frame in `database/`,
   such as `database/apfix_sci13.25fix0061_SCI_`. This matters for work folders of version 1.2 or
   earlier, where the saved aperture can be on the alignment star.
 
@@ -247,15 +247,19 @@ few rows) and press it again. The limits are at the top of `slitobjects.py`.
 #### A faint target: trace the alignment star
 
 If the target is too faint to follow along the spectrum, for example on top of a bright galaxy,
-use the trace of the alignment star. This takes two runs for a frame:
+use the trace of the alignment star. In the first plot of `apall`:
 
-1. With `--stages extract`, delete the aperture with `d` and mark the star with `m`. Go on as
-   usual, and trace it. The warning that the wrong object was extracted is right this time.
-2. With `--stages extract+`, `apall` starts from that aperture. Edit it: point at the target and
-   press `s` to shift the aperture there. Answer `no` if asked to center it, unless the target has
-   a clear peak. Set the width with `z`, or with `l` and `u` at its lower and upper edges, and check
-   the lines for the sky at the bottom. Then press `q`, and answer **`no`** to `Trace apertures?`.
-   The trace of the star is kept, at the row of the target.
+1. Delete the aperture with `d`, point at the peak of the star, and mark it with `m`.
+2. Point at the lower edge of the target and press `l`, then at its upper edge and press `u`. The
+   aperture is now on the target, but its center is still the star.
+3. **Move the sky regions too.** They are the lines at the bottom, and are still beside the star.
+   Press `b`, and type `:sample` with the new regions, in rows from the star. If the target is 273
+   rows below it, `:sample -473:-323,-223:-73` gives the usual regions around the target. Press
+   Return, `f` to fit, and `q` to go back.
+4. Press `q` and go on as usual. The trace is that of the star, and the spectrum, its sky and its arc
+   are from the rows of the target.
+
+When you repeat `extract`, this aperture and its sky regions are used again.
 
 ## Stages
 
@@ -848,6 +852,9 @@ By Saurabh W. Jha and Claude Opus 5.6. The changes from version 1.2:
   alignment star. You can still [choose another](#is-it-the-right-object) in `apall`. The first
   question of `apall` is now `Recenter apertures?` instead of `Find apertures?`. Standard stars
   are extracted as before.
+- **A saved aperture is kept exactly as you left it** when you repeat `extract`. Before, `apall`
+  centered and resized it again, which could move it from the target to the alignment star
+  if you [traced that star](#a-faint-target-trace-the-alignment-star).
 - **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
   finished reductions. `install.sh` adds the command to the environment.
 - **The [tutorial](TUTORIAL.md)** says that a quicklook is for

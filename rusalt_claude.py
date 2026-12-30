@@ -1377,7 +1377,17 @@ def extract(xsub=False):
             runlog.say('Extracting the standard star in %s without asking' % f)
         ybin = saltwave.binning(fits.getheader(f))[1]
         objects = slitobjects.find(fits.getdata(f, 'SCI'), ybin)
-        reference = '' if isstdstar(f) else starting_aperture(f, objects, ybin)
+        reference, adjust = '', 'yes'
+        if not isstdstar(f):
+            if os.path.exists(saved_aperture(f)):
+                # Exactly as it was left: its width can be set far from its center, to
+                # trace the alignment star but extract the target. Resizing undoes that
+                adjust = 'no'
+                runlog.say('%s: starting from the aperture of the last time. To let the '
+                           'pipeline choose again, delete %s' % (
+                               os.path.basename(f), saved_aperture(f)))
+            else:
+                reference = starting_aperture(f, objects, ybin)
         ds9 = ds9display(f.replace(folder, 'fxb')) if asking else None
 
         fits.setval(f, 'DISPAXIS', extname='SCI', value=1)
@@ -1388,7 +1398,7 @@ def extract(xsub=False):
         iraf.flpr()
         try:
             iraf.apall(input=f + '[SCI]', output=outname[:-len('.fits')],
-                       references=reference,
+                       references=reference, recenter=adjust, resize=adjust,
                        interactive='yes' if asking else 'no',
                        review='no', line='INDEF', nsum=-1000, lower=-5, upper=5,
                        b_function='legendre', b_order=5,
@@ -1426,18 +1436,18 @@ def extract(xsub=False):
                      ' with --interactive-standards' if isstdstar(f) else ''))
 
 
+def saved_aperture(f):
+    """The file in which apall saves the aperture of this frame."""
+    return 'database/ap' + f[:-len('.fits')].replace('/', '_') + '_SCI_'
+
+
 def starting_aperture(f, objects, ybin):
     """Put an aperture on the object nearest the usual row, where apall starts.
 
-    Returns the name of its entry in apall's database. It is empty if apall already has
-    an aperture for this frame, or if there is no object: then apall does as usual.
+    Returns the name of its entry in apall's database. It is empty if there is no
+    object: then apall looks for one itself.
     """
     name = os.path.basename(f)
-    saved = 'database/ap' + f[:-len('.fits')].replace('/', '_') + '_SCI_'
-    if os.path.exists(saved):
-        runlog.say('%s: starting from the aperture of the last time. To let the '
-                   'pipeline choose again, delete %s' % (name, saved))
-        return ''
     chosen = slitobjects.nearest(objects, ybin)
     runlog.say(slitobjects.before_extraction(name, chosen, objects, ybin))
     if chosen is None:
