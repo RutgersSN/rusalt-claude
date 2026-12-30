@@ -241,10 +241,15 @@ the window or in the terminal:
 | The same, but let the ends be found | click on it | its wavelength: `5461` |
 | Leave out a change, or put it back | click on it | its number: `2` |
 
-To find small ones in the window, **scroll to zoom in** around the cursor (or type `+` and
-`-`). The arrow keys left and right move along the spectrum, and `r` shows all of it again.
-The wavelength is shown at the cursor, and the range while you drag. The tools at the edge
-of the window work too, but switch them off again before you drag or click.
+To find small ones in the window, **type `+` to zoom in** around the cursor and `-` to zoom
+out. The arrow keys left and right move along the spectrum, and `r` shows all of it again.
+The wavelength is shown at the cursor, and the range while you drag. The magnifying glass of
+the window works too. While it is on, there is no line at the cursor, and a drag zooms and
+changes nothing. Switch it off again before you drag across a spike.
+
+At a change, the cursor shows what a click does instead of the wavelength. The change is
+marked and its number is crossed out in red if a click leaves it out, or circled in green if
+a click puts it back.
 
 At a wavelength or a click, the strongest spike or dip within about 10 A is used. If nothing
 there is more than 3 times the noise, that is said, and you can drag instead. In the terminal,

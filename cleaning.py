@@ -374,7 +374,7 @@ class Panels:
     def __init__(self, title, edits, height):
         """Make the panels. The numbers are those of the changes."""
         import matplotlib.pyplot as plt
-        self.edits, self.drawn = edits, []
+        self.edits, self.drawn, self.places = edits, [], {}
         self.figure, self.axes = plt.subplots(
             4, 1, figsize=(13, height), layout='constrained')
         wave, (cleaned, _) = edits.wave, edits.result()
@@ -400,6 +400,7 @@ class Panels:
         """Draw the spectrum with the changes as they are now."""
         while self.drawn:
             self.drawn.pop().remove()
+        self.places = {}                     # where each number is
         wave, flux = self.edits.wave, self.edits.flux
         cleaned, done = self.edits.result()
         for axis in self.axes:
@@ -416,10 +417,11 @@ class Panels:
                 if first <= middle < last:
                     out = number in self.edits.left_out
                     height = max(flux[pixels].max(), cleaned[pixels].max())
+                    place = middle, np.clip(height, bottom,
+                                            top - 0.12 * (top - bottom))
+                    self.places[number] = axis, place
                     self.drawn.append(axis.annotate(
-                        '(%d)' % number if out else str(number),
-                        (middle, np.clip(height, bottom,
-                                         top - 0.12 * (top - bottom))), (0, 4),
+                        '(%d)' % number if out else str(number), place, (0, 4),
                         textcoords='offset points', ha='center', fontsize=9,
                         color='#b0b0b0' if out else GREY))
 
@@ -433,7 +435,11 @@ def plot(filename, title, edits):
 
 HINT = ('Drag across a spike or dip to replace it. Click on one to find its ends by '
         'itself, or on a change to leave it out.\n'
-        'Zoom: scroll, or + and -.  Move: arrow keys.  Whole spectrum: r.')
+        'Zoom: + and -, or the magnifying glass.  Move: arrow keys.  Whole '
+        'spectrum: r.')
+# What a click on a change does: words, colour, and what is drawn over its number
+LEAVE_OUT = 'leave out', '#c62828', 'x'
+PUT_BACK = 'put back', '#1b7f3b', 'o'
 CLOSEST = 30.0           # zoom in to this range at most (A)
 
 
@@ -457,10 +463,13 @@ def edit_plot(connection, title, edits):
 
     A drag adds a range, and a click the spike or dip that is there.  A click on a
     change leaves it out, or puts it back.  Clicks for the zoom and pan tools of the
-    window are not used.  The wavelength is shown at the cursor.  Every new state is
+    window are not used.  The wavelength is shown at the cursor, or at a change what a
+    click does: its number is crossed out or circled.  With a tool on, neither is shown.
+    Every new state is
     sent through connection, from which the states of the other process are read too.
     """
     import matplotlib.pyplot as plt
+    from matplotlib.transforms import offset_copy
     for name in plt.rcParams:
         if name.startswith('keymap.') and name != 'keymap.quit':
             plt.rcParams[name] = []          # these keys have another use here
@@ -482,44 +491,87 @@ def edit_plot(connection, title, edits):
                                   'facecolor': 'white', 'edgecolor': 'none',
                                   'alpha': 0.8, 'pad': 2}) for axis in panels.axes}
 
+    marks = {axis: axis.plot([], [], ls='', ms=17, mew=2.5, mfc='none', animated=True,
+                             scalex=False, scaley=False, transform=offset_copy(
+                                 axis.transData, panels.figure, 0, 8, 'points'))[0]
+             for axis in panels.axes}
+
+    def using_tool():
+        """Is the zoom or pan tool of the window on?"""
+        return canvas.toolbar is not None and bool(canvas.toolbar.mode)
+
+    def change_at(axis, place):
+        """The number of the change that a click here is for, or None."""
+        # A change can be narrow, so a few pixels from it counts too
+        low, high = axis.get_xlim()
+        return edits.at(place, 6 * (high - low) / axis.bbox.width)
+
+    def overlay():
+        """Draw what belongs to the cursor."""
+        event = shown.get('event')
+        axis = event.inaxes if event else None
+        # Nothing with a tool, so that it is clear that a drag will zoom
+        shown['over'] = axis in lines and not using_tool() and not (
+            start and axis is not start[0])
+        if not shown['over']:
+            return
+        # (the panel can have moved under the cursor)
+        place = axis.transData.inverted().transform((event.x, event.y))[0]
+        text, band, colour = '%.1f A' % place, None, KINDS[ADDED][1]
+        number = None if start else change_at(axis, place)
+        if start and abs(event.x - start[2]) > 4:
+            band = sorted((start[1], place))
+            text = '%.1f-%.1f A' % tuple(band)
+        elif number is not None:
+            words, colour, marker = \
+                PUT_BACK if number in edits.left_out else LEAVE_OUT
+            text = 'click to %s %d' % (words, number)
+            pixels = edits.items[number - 1][0]
+            step = edits.wave[1] - edits.wave[0]
+            band = edits.wave[pixels[0]] - step, edits.wave[pixels[-1]] + step
+            if number in panels.places:
+                where, (x, y) = panels.places[number]
+                marks[where].set_data([x], [y])
+                marks[where].set_marker(marker)
+                marks[where].set_markeredgecolor(colour)
+                where.draw_artist(marks[where])
+        if band is not None:
+            bands[axis].set_x(band[0])
+            bands[axis].set_width(band[1] - band[0])
+            bands[axis].set_color(colour)
+            axis.draw_artist(bands[axis])
+        if number is None:
+            lines[axis].set_xdata([place] * 2)
+            axis.draw_artist(lines[axis])
+        labels[axis].set_text(' %s ' % text)
+        labels[axis].set_color(INK if number is None else colour)
+        labels[axis].set_x(place)
+        labels[axis].set_ha('right' if place > np.mean(axis.get_xlim()) else 'left')
+        axis.draw_artist(labels[axis])
+
     def drawn(_):
-        """The plot was drawn: keep a copy."""
+        """The plot was drawn: keep a copy, and add what belongs to the cursor."""
         shown['plot'] = canvas.copy_from_bbox(panels.figure.bbox)
+        overlay()
 
     def follow(event):
-        """Show the wavelength at the cursor, and the range of a drag."""
-        if 'plot' not in shown:
-            return
-        canvas.restore_region(shown['plot'])
-        axis = event.inaxes
-        if axis in lines and not (start and axis is not start[0]):
-            text = '%.1f A' % event.xdata
-            if start and abs(event.x - start[2]) > 4:
-                first, last = sorted((start[1], event.xdata))
-                bands[axis].set_x(first)
-                bands[axis].set_width(last - first)
-                axis.draw_artist(bands[axis])
-                text = '%.1f-%.1f A' % (first, last)
-            lines[axis].set_xdata([event.xdata] * 2)
-            axis.draw_artist(lines[axis])
-            left, right = axis.get_xlim()
-            on_left = event.xdata > (left + right) / 2
-            labels[axis].set_text(' %s ' % text)
-            labels[axis].set_x(event.xdata)
-            labels[axis].set_ha('right' if on_left else 'left')
-            axis.draw_artist(labels[axis])
-        canvas.blit(panels.figure.bbox)
+        """The cursor moved."""
+        shown['event'] = event
+        if 'plot' in shown and (shown.get('over') or not using_tool()):
+            canvas.restore_region(shown['plot'])
+            overlay()
+            canvas.blit(panels.figure.bbox)
 
     def pressed(event):
         """The start of a click or a drag."""
-        toolbar = canvas.toolbar
-        if event.button == 1 and event.inaxes is not None and not (
-                toolbar is not None and toolbar.mode):
+        if event.button == 1 and event.inaxes is not None and not using_tool():
             start[:] = [event.inaxes, event.xdata, event.x]
 
     def released(event):
         """The end of a click or a drag."""
         if not start or event.button != 1:
+            panels.draw()                    # a tool may have zoomed: move the numbers
+            canvas.draw_idle()
             return
         axis, first, x = start
         start.clear()
@@ -530,9 +582,7 @@ def edit_plot(connection, title, edits):
             first, last = np.clip(sorted((first, last)), *axis.get_xlim())
             found = edits.add(first, last)
         else:
-            # A change can be narrow, so a click a few pixels from it counts too
-            low, high = axis.get_xlim()
-            found = edits.at(first, 6 * (high - low) / axis.bbox.width)
+            found = change_at(axis, first)
             if found is not None:
                 edits.toggle(found)
             else:
@@ -561,13 +611,6 @@ def edit_plot(connection, title, edits):
             axis.set_ylim(low - margin, high + 1.5 * margin)
         panels.draw()
         canvas.draw_idle()
-
-    def scrolled(event):
-        """Zoom around the cursor."""
-        if event.inaxes is not None and not start:
-            factor = 1.2 ** np.clip(event.step, -3, 3)
-            show(event.inaxes, zoomed(event.inaxes.get_xlim(), event.xdata, factor,
-                                      whole, home[event.inaxes][0]))
 
     def typed(event):
         """Zoom or move with the keyboard, in the panel with the cursor."""
@@ -598,7 +641,7 @@ def edit_plot(connection, title, edits):
     for name, function in (
             ('draw_event', drawn), ('button_press_event', pressed),
             ('motion_notify_event', follow), ('button_release_event', released),
-            ('scroll_event', scrolled), ('key_press_event', typed)):
+            ('key_press_event', typed)):
         canvas.mpl_connect(name, function)
     timer = canvas.new_timer(interval=200)
     timer.add_callback(update)

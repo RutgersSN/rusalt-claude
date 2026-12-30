@@ -1687,7 +1687,8 @@ def clean_target(places):
         print('  They are numbered in the plot. Look for real narrow lines.\n'
               '  In the plot, drag across a spike or dip to replace it, or click on '
               'one to find its\n  ends by itself. Click on a change to leave it out, '
-              'and again to put it back.\n  Scroll to zoom in.\n'
+              'and again to put it back.\n  Type + or - in the plot to zoom at the '
+              'cursor.\n'
               '  Or type it here: 5455-5465 or 5461 to add, and 2 to leave out '
               'number 2.')
         window = skywave.show_editor(cleaning.edit_plot, title, edits)
