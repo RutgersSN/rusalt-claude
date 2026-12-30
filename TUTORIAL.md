@@ -64,8 +64,8 @@ Which ones do you want to reduce? Numbers separated by commas, or Return for all
 ```
 
 Press Return. The standard star comes first and takes about a minute, without questions. Its
-result is saved in `salt/standards/20261109.900`, for this night and others. (`.900` is the
-grating, PG0900.)
+result is saved in `standards/20261109.900`, for this night and others. The `standards` folder is
+next to the folder of the night. (`.900` is the grating, PG0900.)
 
 Then the supernova starts, and there are questions. **Return always accepts the suggestion**,
 which is in brackets.
@@ -226,7 +226,7 @@ There is only one object, so you are not asked which one. The questions are the 
 Later, the standard star that was chosen is printed:
 
 ```
-Using the saved standard star .../salt/standards/20261109.900
+Using the saved standard star .../standards/20261109.900
 ```
 
 This is the closest night with the same grating and angles. If there is none, the spectrum is
@@ -330,7 +330,7 @@ with a second `--wavesol`.
 At the end:
 
 ```
-Saved the standard star in .../salt/standards/20261207.900
+Saved the standard star in .../standards/20261207.900
 ```
 
 That is all. There is no finished spectrum of a standard star.
