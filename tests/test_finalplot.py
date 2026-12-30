@@ -120,7 +120,17 @@ def test_summary():
     assert found['Exposure'] == '1800 s (3 x 600 s)'
     assert found['Grating angles'] == '13.25°, 20.00°\N{NO-BREAK SPACE}(2x)'
     assert found['Slit width'] == '1.5"'
+    assert found['Sampling'] == '0.94 \N{ANGSTROM SIGN} per binned pixel (2x4)'
     assert found['Signal/noise'].endswith(' per pixel (median)')
+
+
+def test_date_in_the_title():
+    # Of the first exposure, also if the average is after midnight
+    after = dict(COMBINED, **{'DATE-OBS': '2026-11-10T00:01:00.000'})
+    assert finalplot.ut_date(after, EXPOSURES) == '2026-11-09'
+    assert finalplot.ut_date(after, []) == '2026-11-10'
+    assert finalplot.ut_date({}, []) == ''
+    assert finalplot.ut_date({'DATE-OBS': 'unknown'}, [{}]) == ''
 
 
 def test_summary_with_different_settings():

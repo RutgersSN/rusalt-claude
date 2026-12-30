@@ -94,6 +94,15 @@ def observed(exposures):
     return first + ' to ' + (last if last[:10] != first[:10] else last[11:])
 
 
+def ut_date(header, exposures):
+    """The UT date on which the first exposure started, or an empty text.
+
+    Without the exposures, it is that of the average time in header.
+    """
+    date = (observed(exposures) or text(header, 'DATE-OBS'))[:10]
+    return date if re.fullmatch(r'\d{4}-\d\d-\d\d', date) else ''
+
+
 def coordinates(header):
     """The coordinates of the target, in sexagesimal and in degrees."""
     ra, dec = text(header, 'RA'), text(header, 'DEC')
@@ -156,8 +165,9 @@ def summary(header, exposures, wave, flux, error):
          ('Grating', gratings),
          ('Grating angle' + ('s' if ',' in grating_angles(exposures) else ''),
           grating_angles(exposures)),
-         ('Sampling', '%.2f \N{ANGSTROM SIGN}/pixel' % (wave[1] - wave[0]) + (
-             ', binned ' + binning if binning else ''))]]
+         ('Sampling', '%.2f \N{ANGSTROM SIGN} per ' % (wave[1] - wave[0]) + (
+             'binned pixel (%s)' % binning if binning not in ('', '1x1')
+             else 'pixel'))]]
     return [[row for row in column if row[1]] for column in columns]
 
 
@@ -203,8 +213,10 @@ def make(filenames, title, name, wave, flux, error, header, exposures):
                      'font.family': 'DejaVu Sans'}):
         figure = Figure(figsize=(11, 7.5))
         # An object can have a $, which is not mathematics
-        figure.text(0.075, 0.955, title, fontsize=17, weight='bold', color=INK,
-                    va='center', parse_math=False)
+        date = ut_date(header, exposures)
+        figure.text(0.075, 0.955, title + ('   %s UT' % date if date else ''),
+                    fontsize=17, weight='bold', color=INK, va='center',
+                    parse_math=False)
         figure.text(0.975, 0.955, name, fontsize=10, color=GREY, va='center',
                     ha='right', parse_math=False)
         bottom = 0.910
