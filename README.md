@@ -549,7 +549,7 @@ Archives that version 1.1 unpacked for `--wavesol` do not have them: delete thei
 
 ## Quicklook data: wavelengths from the arcs
 
-Right after a night, SALT's quick reduction gives frames such as `mbxgpP202612210067.fits`
+During a night, SALT's quick reduction gives frames such as `mbxgpP202612210067.fits`
 without wavelengths. Put them in the folder of the night together with their arcs, and start
 the pipeline as usual ([example](TUTORIAL.md#4-a-quicklook-right-after-the-night)). No option is
 needed: if SALT has no solution for the night, `sorting` works it out from the arc with the same
