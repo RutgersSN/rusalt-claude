@@ -214,6 +214,12 @@ Which one? Type its number:
 `--object SN2026ahvu` answers this in advance. The `+` in `--stages extract+` means `extract`
 and everything after it. The README says [when to repeat which stage](README.md#stages).
 
+### Freeing disk space
+
+When you are happy with the spectrum, run `cleanup2d.py` in the folder of the night. It lists the
+large 2D frames, and deletes them if you type `yes`. The README says
+[what is kept](README.md#freeing-disk-space).
+
 ## 2. A night with only a target
 
 On 20261103 there was no standard star. The pipeline then uses a saved one from another night,

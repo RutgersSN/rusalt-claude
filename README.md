@@ -155,6 +155,33 @@ If the archive had a standard star, it is saved, and is found again by itself. T
 one, give its name in `work/` or its folder with `--stdfolder`, such as
 `--stdfolder LTT7987`.
 
+### Freeing disk space
+
+Nearly all the space is taken by the 2D frames, 1.4 GB for each object in our example night. When you are done with a
+night, delete them in its folder with:
+
+```
+cleanup2d.py
+```
+
+It shows a list with sizes, and deletes nothing until you type `yes`. `--dry-run` only shows the
+list, and `--yes` does not ask. Give folders to clean up several nights:
+`cleanup2d.py 20261103 20261109`.
+
+| Deleted | Kept |
+| --- | --- |
+| The 2D frames in `rec/`, `wav/`, `nrm/`, `bkg/`, `lax/`, `fix/` and `fxb/` | The finished spectra, the log and the plots |
+| SALT's files that were unpacked from an archive, if the archive is found and has all of them with the same size | The other files in the work folder: `x1d/`, `flx/`, `trm/`, `std/`, `tel/`, `database/` and the combined spectra |
+| | The archive itself, and frames that you put in the folder yourself |
+| | Objects without extracted spectra of all frames |
+
+- **`fluxcal` and later stages can still be repeated** (for a standard star, `stdsensfunc` and
+  later), with the same result. For these, a header without an image stays in `rec/` for each
+  science frame.
+- **For earlier stages, start with the archive again.** The apertures are still remembered.
+- The archive is looked for where it was when you reduced the night, in the folder of the night,
+  and up to three folders above it.
+
 ### Other ways to start
 
 | Input | What happens |
@@ -664,6 +691,7 @@ setting. Cosmic rays are removed in the `lax` stage.
 | `saltcal.py` | Sensitivity curves and flux calibration, from PySALT |
 | `runlog.py` | Keeps the log file, and wraps long messages in the terminal at 72 columns |
 | `standards.py` | Saves standard stars and finds the best one for a target |
+| `cleanup2d.py` | A separate command, which [deletes the 2D frames](#freeing-disk-space) of finished reductions |
 | `install.sh`, `install/` | Install the environment and the programs that conda does not have |
 | `data/` | Standard stars, extinction curve, sky spectrum, lines of the arc lamps and bad pixels |
 | `licenses/` | Licenses of the bundled programs and data |
@@ -792,6 +820,11 @@ by Steve Crawford, et al. The `rusalt` pipeline was heavily modified and updated
 Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with 
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
+
+### Next version
+
+- **`cleanup2d.py`** [frees disk space](#freeing-disk-space), by deleting the 2D frames of
+  finished reductions. Run `bash install.sh` again to get the command.
 
 ### Version 1.2 (2026 December 30)
 

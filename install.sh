@@ -54,9 +54,11 @@ else
 fi
 conda activate "${target[1]}" || exit 1
 
-# So that rusalt_claude.py runs by name from any folder
-chmod +x "$here/rusalt_claude.py"
-ln -sf "$here/rusalt_claude.py" "$CONDA_PREFIX/bin/"
+# So that these run by name from any folder
+for program in rusalt_claude.py cleanup2d.py; do
+    chmod +x "$here/$program"
+    ln -sf "$here/$program" "$CONDA_PREFIX/bin/"
+done
 
 failed=
 for script in "$here"/install/*.sh; do

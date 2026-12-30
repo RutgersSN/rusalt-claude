@@ -31,6 +31,11 @@ OUTLIER = 5.0            # an outlier is off by this many times the scatter
 MIN_OUTLIER = 0.1        # and by at least this fraction of a line width
 FWHM = 2.3548            # of a Gaussian, in units of its sigma
 
+# In the frames of which cleanup2d.py kept only the header: that it did so, and the
+# width of the sky lines, which the clean stage needs
+CLEANED_UP = 'CLEAN2D'
+WIDTH = 'SKYFWHM'
+
 # Number of polynomial terms and the pieces needed to fit each correction
 TERMS = {'shift': 1, 'linear': 2, 'quadratic': 3}
 PIECES = {'shift': 1, 'linear': 4, 'quadratic': 6}
@@ -126,6 +131,19 @@ def measure(wave, sky, good):
         if len(found) > 1:
             found = found[gaps.min(axis=1) < MAX_GAP]
     return found
+
+
+def line_width(filename):
+    """The median FWHM of the sky lines in a rectified frame (A), or None."""
+    with fits.open(filename) as hdu:
+        wave = wavelengths(hdu['SCI'].header, hdu['SCI'].data.shape[1])
+        points = measure(wave, *sky_spectrum(hdu['SCI'].data, hdu['BPM'].data))
+    return float(np.median(points[:, 3])) if len(points) else None
+
+
+def only_header(filename):
+    """Whether cleanup2d.py left only the header of this frame."""
+    return CLEANED_UP in fits.getheader(filename)
 
 
 def outliers(points):
