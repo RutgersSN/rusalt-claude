@@ -955,6 +955,15 @@ def sorting(paths=('.',), objname=None, wavesources=(), fromoriginal=False,
                 sys.exit('%s does not match the solution %s' % (source, key))
             print('%s: wavelengths from SALT (%s)' % (
                 os.path.basename(source), key if sol else 'from its header'))
+            # SALT's own bad pixels were done by SALT, but not the ones we added.
+            # Without a solution, one from the chip gaps is good to a pixel or two.
+            try:
+                saltwave.replace_extra_in_wr(
+                    data, primary, sol or saltwave.solution_from_wr(source, folders),
+                    folders, margin=0 if sol else 2)
+            except saltwave.WaveError as problem:
+                print("  the bad pixels that SALT's mask misses are left as they are: "
+                      '%s' % problem)
             if 'original' in files and sol is not None:
                 with fits.open(files['original']) as hdu:
                     header = hdu[0].header.copy()

@@ -40,6 +40,9 @@ DEFAULT_GAPS = {1: ((2034, 2157), (4184, 4301)),
                 4: ((503, 541), (1043, 1077))}
 # Copies of SALT's bad pixel masks
 BAD_PIXELS = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'data', 'bpm')
+# Our additions to them, and the rows of the frames that these were measured in
+EXTRA_BAD = os.path.join(BAD_PIXELS, 'extra2x4.txt')
+EXTRA_ROWS = 1026
 # First dead column at the red end of chip 3, for 2-pixel binning
 CHIP3_EDGE = 3167
 
@@ -327,11 +330,26 @@ def apply_gain(data, amps):
         data[:, amp['x0']:amp['x1']] *= amp['correction']
 
 
-def replace_bad_pixels(data, header, folders):
-    """Interpolate along each row over SALT's bad pixel mask.
+def extra_bad_pixels(header, shape):
+    """Our own additions to SALT's bad pixel mask, as a mask of this shape.
 
-    Without one next to the data (quicklook data have none), the copy that comes with
-    the pipeline is used, if there is one for this binning.
+    They were measured in frames binned 2x4. For another binning along the slit the
+    rows are scaled. There are none for other binnings in wavelength.
+    """
+    mask = np.zeros(shape, dtype=bool)
+    xbin, ybin = binning(header)
+    if xbin != 2 or shape[0] != EXTRA_ROWS * 4 // ybin:
+        return mask
+    for x, first, last in np.loadtxt(EXTRA_BAD, dtype=int, ndmin=2):
+        mask[first * 4 // ybin:-(-(last + 1) * 4 // ybin), x] = True
+    return mask
+
+
+def bad_pixels(header, shape, folders):
+    """SALT's bad pixel mask and our additions to it, as two masks.
+
+    Without SALT's mask next to the data (quicklook data have none), the copy that
+    comes with the pipeline is used, if there is one for this binning.
     """
     name = 'mRSSBpm%dx%d.fits' % binning(header)
     paths = [os.path.join(folder, name) for folder in folders]
@@ -339,14 +357,53 @@ def replace_bad_pixels(data, header, folders):
     for path in paths:
         if os.path.exists(path):
             with fits.open(path) as hdul:
-                mask = [h.data for h in hdul if h.data is not None][0] > 0
+                salt = [h.data for h in hdul if h.data is not None][0] > 0
             break
     else:
-        print('WARNING: %s not found, bad pixels are left as they are' % name)
-        return
+        print("WARNING: %s not found, SALT's bad pixels are left as they are" % name)
+        salt = np.zeros(shape, dtype=bool)
+    return salt, extra_bad_pixels(header, shape) & ~salt
+
+
+def interpolate_over(data, mask):
+    """Replace the masked pixels by interpolating along each row, in place."""
     x = np.arange(data.shape[1])
     for y in np.where(mask.any(axis=1))[0]:
         good = ~mask[y] & (data[y] != 0)
         bad = mask[y] & (data[y] != 0)
         if good.any():
             data[y, bad] = np.interp(x[bad], x[good], data[y, good])
+
+
+def replace_bad_pixels(data, header, folders):
+    """Interpolate over SALT's bad pixels and ours, in a frame in original pixels."""
+    salt, extra = bad_pixels(header, data.shape, folders)
+    interpolate_over(data, salt | extra)
+
+
+def replace_extra_in_wr(data, header, sol, folders, margin=0):
+    """Interpolate over our additions to the bad pixels in SALT's _wr frame.
+
+    SALT has already interpolated over its own bad pixels there. Those that touch one of
+    ours were filled with its wrong value, so they are replaced too. sol is the solution
+    of the frame, and margin is how many pixels it may be off.
+    """
+    if not extra_bad_pixels(header, data.shape).any():
+        return
+    salt, mask = bad_pixels(header, data.shape, folders)
+    for _ in range(data.shape[1]):
+        # grow along the rows, through SALT's bad pixels only
+        beside = np.zeros_like(mask)
+        beside[:, 1:] |= mask[:, :-1]
+        beside[:, :-1] |= mask[:, 1:]
+        grown = mask | (beside & salt)
+        if (grown == mask).all():
+            break
+        mask = grown
+    mask = rectify(mask.astype(float), sol) > 0
+    for _ in range(margin):
+        wider = mask.copy()
+        wider[:, 1:] |= mask[:, :-1]
+        wider[:, :-1] |= mask[:, 1:]
+        mask = wider
+    interpolate_over(data, mask)

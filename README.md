@@ -480,6 +480,25 @@ the end of the run. The brightest row is taken to be the target. If the original
 is missing, only a rougher count of flagged pixels is made. A frame that SALT also
 flat-fielded cannot be compared.
 
+## Bad pixels
+
+The `sorting` stage interpolates over bad pixels, along the row. SALT's mask is the night's own
+`mRSSBpm*.fits`, or the copy of it in `data/bpm`. Some more are listed in
+`data/bpm/extra2x4.txt`. They are always added:
+
+- **Beside the dead column** near the middle of chip 1 (460 and parts of 459 and 462, counted
+  from 0). SALT masks the dead column, but its neighbours are 3 to 16% too bright.
+- **Single pixels and short pieces of columns** that differ by more than 20% from their
+  neighbours, or 10% next to one of those.
+
+A pixel is only listed if it was bad in the science frames of all three nights that were compared
+(20261103, 20261109 and 20261221), at different grating angles. The chip gaps and the slit
+ends were not searched. In SALT's `_wr` frames these pixels are replaced after the
+fact, together with those that SALT filled in from them.
+
+The list was measured in frames binned 2x4. For 2x1 and 2x2 the rows are scaled, but that was
+not tested.
+
 ## Checking the wavelengths with sky lines
 
 The `skylines` stage, right after `sorting`, compares each science frame with a
@@ -792,6 +811,9 @@ By Saurabh W. Jha and Claude Opus 5.6. The main changes from version 1.1:
   questions, with plots to check them. (The old `--fastred` is not needed.)
 - **Bright targets** are recognized by the `lax` stage, which then uses the limits of `--bright`.
 - **The bad pixels** of frames binned 2x4 are known without SALT's `mRSSBpm2x4.fits`.
+- **More bad pixels are replaced** than those in SALT's mask. The most visible ones are on both
+  sides of a dead column. They left a false spike in a target near the middle of the slit, at
+  3955 A for PG0900 at 13.25 degrees. See [Bad pixels](#bad-pixels).
 - **The false drop in flux at the blue end is fixed.** Versions 1.0 and 1.1, and
   `rusaltF.py`, made the flux at 3500-3540 A up to 21% too low. Standard stars that were
   saved by them can still be used: with them, the flux there is right to about 4%.

@@ -146,6 +146,41 @@ def test_bad_pixels_come_with_the_pipeline(tmp_path):
     assert mask.shape == (NY, NX) and (data[partly] == 5).all()
 
 
+def test_our_bad_pixels_are_added_to_those_of_salt(tmp_path):
+    """Also next to SALT's own mask, and for another binning along the slit."""
+    empty = np.zeros((NY, NX), dtype=np.uint8)
+    fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(empty, name='BPM')]).writeto(
+        tmp_path / 'mRSSBpm2x4.fits')
+    extra = saltwave.extra_bad_pixels(header(), (NY, NX))
+    assert extra[238:536, 460].all() and not extra[237, 460] and not extra[536, 460]
+    data = np.where(extra, 1000.0, 5.0)
+    saltwave.replace_bad_pixels(data, header(), [str(tmp_path)])
+    assert (data == 5).all()
+
+    head = header()
+    head['CCDSUM'] = '2 2'
+    finer = saltwave.extra_bad_pixels(head, (2 * NY, NX))
+    assert (finer[::2] == extra).all() and (finer[1::2] == extra).all()
+    head['CCDSUM'] = '4 4'
+    assert not saltwave.extra_bad_pixels(head, (NY, NX // 2)).any()
+
+
+def test_our_bad_pixels_are_replaced_in_a_wr_frame():
+    """With the values that SALT filled in from them."""
+    head = header(angle=13.25)
+    sol = truth(head)
+    ends = saltwave.pixel_to_wave(sol, np.array([0, NX - 1]), MIDDLE, NY)
+    sol.update(w_min=ends[0], w_max=ends[1])
+    salt, extra = saltwave.bad_pixels(head, (NY, NX), [])
+    data = np.where(extra, 6.0, 5.0)
+    saltwave.interpolate_over(data, salt)
+    frame = saltwave.rectify(data, sol).astype(float)
+    there = frame > 0
+    assert (frame[there] > 5.01).any()
+    saltwave.replace_extra_in_wr(frame, head, sol, [])
+    assert abs(frame[there] - 5).max() < 1e-5
+
+
 def test_cosmic_rays_on_a_bright_target_are_noticed():
     sci = np.ones((NY, NX))
     sci[505:515] = 1000
