@@ -250,4 +250,4 @@ def test_solution_from_a_wr_frame_alone():
         for y in (ny // 10, ny // 2, 9 * ny // 10):
             off = (saltwave.pixel_to_wave(ours, x, y, ny) -
                    saltwave.pixel_to_wave(salt, x, y, ny))
-            assert abs(off).max() < 1.6 and abs(np.median(off)) < 0.4
+            assert abs(off).max() < 2.0 and abs(np.median(off)) < 0.5

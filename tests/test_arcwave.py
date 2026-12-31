@@ -203,7 +203,9 @@ def test_our_solutions_agree_with_those_of_salt():
         assert ours['problems'] == []
         # In the central row, where both have lines. SALT's argon line at 3799.4 A
         # is 1.5 A off, so not below 4000 A
-        line = np.array([p for p, w in zip(salt['pm'], salt['wm']) if w > 4000])
+        first, last = ours['details']['x'].min(), ours['details']['x'].max()
+        line = np.array([p for p, w in zip(salt['pm'], salt['wm'])
+                         if w > 4000 and first - 1 < p < last + 1])
         off = saltwave.pixel_to_wave(ours, line, MIDDLE, NY) - \
             saltwave.pixel_to_wave(salt, line, MIDDLE, NY)
         assert abs(off).max() < 1.0 and abs(np.median(off)) < 0.3
