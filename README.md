@@ -959,6 +959,70 @@ to air wavelengths.
 `python -m pytest tests` needs no IRAF. Set `RUSALT_SAMPLE` to SALT's product
 folder to also compare our rectified arcs and our own solutions with SALT's.
 
+## Notes and caveats
+
+**What it has been tested with.** So far this is only a small part of what RSS can do. With
+anything else, check the [plots](#plots) and the finished spectrum with more care:
+
+- **Grating and slit:** only the PG0900 grating, with the 1.5 arcsec longslit for the science
+  target and a wide longslit for standard stars (4 arcsec for LTT7987). The grating angles were
+  13.25, 15.125, 20 and 21.125 degrees. For other gratings,
+  [our own wavelengths](#quicklook-data-wavelengths-from-the-arcs) were only tested with simulated
+  arcs. The real arcs were of argon, neon and xenon.
+- **Targets:** one fairly bright supernova on three nights (SN2026ahvu, in November and December
+  2026), and two standard stars (LTT7987 and EG21). [Faint targets](#matching-the-spectra-before-they-are-combined),
+  down to V about 22, were only tested in simulations.
+- **Binning:** 2x4 (wavelength x slit). The binning in wavelength has to be 2: the pipeline stops
+  with any other. Other binnings along the slit should work, but were not tested.
+- **Computers:** Linux, and one Mac with Apple Silicon. It has not been tried on a Mac with Intel.
+
+**What it does not do:**
+
+- **Only longslit spectra.** Multi-object masks and spectropolarimetry are not supported, and the
+  pipeline does not check for them.
+- **One object for each frame.** For a second object on the slit, such as the host galaxy, reduce
+  the frames again in another folder and [choose it](#is-it-the-right-object) in `apall`.
+- **No flat fields.** The fringes in the red stay in the spectrum. If SALT flat-fielded the
+  science frames, the [standard star](#how-the-standard-star-gets-its-wavelengths) does not get the
+  same flat, and a warning is printed.
+- **The water band at 8100-8370 A** is not in the telluric correction.
+
+**How far to trust the result:**
+
+- **The absolute flux is uncertain.** The part of the mirror that SALT uses changes during an
+  observation, and light is lost at the slit. Expect the flux calibration to be right to 5% at best. In our one
+  test with two standard stars, from different nights, the level differed by 9% and the shape by
+  about 4%. If the level matters, scale the spectrum to photometry. The [uncertainty](#uncertainty)
+  does not include this.
+- **The wavelengths are least certain in the far blue.** There are no usable sky lines below 5200 A,
+  and at 13.25 degrees nothing to check the wavelengths with below 3560 A.
+- **`--noninteractive` can extract the wrong object**, because it takes the one nearest row 500.
+  Look at the [warnings](#is-it-the-right-object) at the end of the run.
+- **`clean` can remove a real narrow line** on top of a sky line or a telluric band. Compare with
+  `final.fits` if [such a line](#cleaning-the-final-spectrum) matters.
+
+## Future updates being considered
+
+These are ideas and not promises, and have no dates.
+
+For the next release:
+
+- A real minus sign in southern declinations on the plots.
+- Tests of the wavelengths that only compare with SALT where our arc has lines.
+
+Later:
+
+- **Tests with other gratings, slits and binnings**, and with real faint targets.
+- **Flat fields**, also for the standard star, to reduce the fringes in the red.
+- **A telluric correction for the water band** at 8100-8370 A.
+- **Several objects from the same frames**, such as a supernova and its host galaxy.
+- **A version without IRAF**, only with Python packages such as astropy.
+- **SALT/RSS in [PypeIt](https://pypeit.readthedocs.io/en/stable/)**, in the very long term. A first
+  prototype exists. This could make a separate version without IRAF unnecessary.
+
+If you try the pipeline with another setup, or find a problem, please
+[open an issue](https://github.com/RutgersSN/rusalt-claude/issues).
+
 ## Version History
 
 This `rusalt_claude` pipeline is based on the original [rusalt](https://github.com/cmccully/rusalt)
