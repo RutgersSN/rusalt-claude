@@ -113,8 +113,11 @@ def test_nothing_to_plot(night, capsys):
 
 def test_summary():
     found = rows()
-    assert found['RA, Dec (J2000)'] == '03:41:55.51  -47:13:39.40'
-    assert found['in degrees'] == '55.48129  -47.22761'
+    assert found['RA, Dec (J2000)'] == '03:41:55.51  \N{MINUS SIGN}47:13:39.40'
+    assert found['in degrees'] == '55.48129  \N{MINUS SIGN}47.22761'
+    north = rows(dict(COMBINED, DEC='+07:13:39.40'))
+    assert north['RA, Dec (J2000)'] == '03:41:55.51  +07:13:39.40'
+    assert north['in degrees'] == '55.48129  +7.22761'
     # The first start and the last end, which is the next day
     assert found['Observed (UTC)'] == '2026-11-09 23:30 to 2026-11-10 00:05'
     assert found['MJD-OBS'] == '61353.98611 (mean start)'

@@ -1007,7 +1007,6 @@ These are ideas and not promises, and have no dates.
 
 For the next release:
 
-- A real minus sign in southern declinations on the plots.
 - Tests of the wavelengths that only compare with SALT where our arc has lines.
 
 Later:
@@ -1031,6 +1030,13 @@ by Steve Crawford, et al. The `rusalt` pipeline was heavily modified and updated
 Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with 
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
+
+### Since version 1.3
+
+These changes are on GitHub, but not yet in a release:
+
+- **Southern declinations have a real minus sign on the plots**, instead of a hyphen. The headers
+  and the `.dat` file are unchanged.
 
 ### Version 1.3 (2026 December 30)
 
