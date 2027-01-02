@@ -123,13 +123,17 @@ def full_title(title, header, exposures):
 
 
 def coordinates(header):
-    """The coordinates of the target, in sexagesimal and in degrees."""
+    """The coordinates of the target, in sexagesimal and in degrees.
+
+    Southern declinations have a real minus sign, which is longer than a hyphen.
+    """
     ra, dec = text(header, 'RA'), text(header, 'DEC')
     try:
         place = SkyCoord(ra, dec, unit=('hourangle', 'deg'))
     except ValueError:
         return '', ''
-    return ra + '  ' + dec, '%.5f  %+.5f' % (place.ra.deg, place.dec.deg)
+    return tuple(words.replace('-', '\N{MINUS SIGN}') for words in (
+        ra + '  ' + dec, '%.5f  %+.5f' % (place.ra.deg, place.dec.deg)))
 
 
 def slit_width(header):
