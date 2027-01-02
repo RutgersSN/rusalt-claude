@@ -16,10 +16,10 @@ There are two versions, with the same pipeline. Choose one:
 | Works on | Linux, and Macs with Intel or Apple Silicon | Macs with Apple Silicon only (M1 or later) |
 | IRAF, xgterm, RVSAO, SNID | built on your computer | already built |
 | C compiler | needed | not needed |
-| Download | [rusalt_claude-1.3-source.zip][source] | [rusalt_claude-1.3-binary-apple-silicon.zip][binary] |
+| Download | [rusalt_claude-1.3.1-source.zip][source] | [rusalt_claude-1.3.1-binary-apple-silicon.zip][binary] |
 
-[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.3/rusalt_claude-1.3-source.zip
-[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.3/rusalt_claude-1.3-binary-apple-silicon.zip
+[source]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.3.1/rusalt_claude-1.3.1-source.zip
+[binary]: https://github.com/RutgersSN/rusalt-claude/releases/download/v1.3.1/rusalt_claude-1.3.1-binary-apple-silicon.zip
 
 `git clone https://github.com/RutgersSN/rusalt-claude` gives the source version too.
 
@@ -1005,12 +1005,6 @@ anything else, check the [plots](#plots) and the finished spectrum with more car
 
 These are ideas and not promises, and have no dates.
 
-For the next release:
-
-- Tests of the wavelengths that only compare with SALT where our arc has lines.
-
-Later:
-
 - **Tests with other gratings, slits and binnings**, and with real faint targets.
 - **Flat fields**, also for the standard star, to reduce the fringes in the red.
 - **A telluric correction for the water band** at 8100-8370 A.
@@ -1031,12 +1025,18 @@ Youssef Eweis, Yssavo Camacho-Neves, and Saurabh W. Jha, with
 [updated versions](https://github.com/RutgersSN/RuSalt) culminating in `rusaltF.py` that formed the
 basis of `rusalt_claude`.
 
-### Since version 1.3
+### Version 1.3.1 (2027 January 2)
 
-These changes are on GitHub, but not yet in a release:
+By Saurabh W. Jha and Claude Opus 5.6. The reductions themselves are the same as in version 1.3.
+The changes:
 
 - **Southern declinations have a real minus sign on the plots**, instead of a hyphen. The headers
   and the `.dat` file are unchanged.
+- **The README has [notes and caveats](#notes-and-caveats)**, and
+  [future updates being considered](#future-updates-being-considered).
+- **The [tests](#tests) compare our wavelengths with SALT's only where our arc has lines**, and one
+  has slightly wider limits. Two of them failed on data of 2026 November 3, where SALT's own
+  solution is off by up to about 2 A.
 
 ### Version 1.3 (2026 December 30)
 

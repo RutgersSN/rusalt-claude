@@ -95,7 +95,7 @@ import uncertainty
 import wavecheck
 
 # In the headers and on the plots. The same as the newest version in the README
-VERSION = '1.3'
+VERSION = '1.3.1'
 
 # Line lists, standard stars and the extinction curve
 # (realpath, so that the script also works through a link)
